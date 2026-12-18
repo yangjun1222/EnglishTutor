@@ -1310,6 +1310,189 @@ export function LiveTutorView({
           return;
         }
 
+        // Progressive first-chunk playback for long passages (e.g. Stage 1 Blind Listening):
+        // synthesize & play sentence chunk 1 immediately while sequentially pre-fetching remaining chunks
+        // in the background so local CPU TTS stays smooth with zero contention, then cache the stitched WAV.
+        const chunks = splitTextForLocalTts(text, 280);
+        if (chunks.length > 1) {
+          type ChunkResult = {audioBase64: string; mimeType: string};
+          const chunkResults: Array<ChunkResult | null> = new Array(chunks.length).fill(null);
+          let prefetchError: string | null = null;
+          const waiter: {idx: number | null; fn: (() => void) | null} = {
+            idx: null,
+            fn: null,
+          };
+
+          const base64ToBytesLocal = (b64: string): Uint8Array => {
+            const bin = atob(b64);
+            const out = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+            return out;
+          };
+
+          const playChunk = async (idx: number): Promise<void> => {
+            if (reqId !== speakRequestSeqRef.current) {
+              clock.stop();
+              return;
+            }
+            const chunk = chunkResults[idx];
+            if (!chunk) {
+              setIsSpeaking(false);
+              setIsFetchingTts(false);
+              const detail = prefetchError || 'Local TTS failed';
+              setTtsFallbackNotice(
+                bi(
+                  `Local TTS (${localCfg.baseUrl}) failed (${detail}). Verify your local TTS service is running and configured properly.`,
+                  `本地 TTS 服务（${localCfg.baseUrl}）连接失败（${detail}），请确认本地服务已启动并配置正确。`
+                )
+              );
+              opts?.onError?.();
+              return;
+            }
+
+            let chunkErr = '';
+            const src = await clock.play({
+              text: chunks[idx],
+              tutorId,
+              playbackRate: activeRate,
+              audioBase64: chunk.audioBase64,
+              audioMimeType: chunk.mimeType,
+              sourceKind: 'local-tts',
+              onStart: () => {
+                if (reqId === speakRequestSeqRef.current) {
+                  setIsFetchingTts(false);
+                  setIsSpeaking(true);
+                  setTtsFallbackNotice(null);
+                }
+              },
+              onEnd: () => {
+                if (reqId !== speakRequestSeqRef.current) return;
+                const nextIdx = idx + 1;
+                if (nextIdx >= chunks.length) {
+                  setIsSpeaking(false);
+                  setIsFetchingTts(false);
+                  opts?.onComplete?.();
+                  return;
+                }
+                if (chunkResults[nextIdx]) {
+                  void playChunk(nextIdx);
+                  return;
+                }
+                if (prefetchError) {
+                  setIsSpeaking(false);
+                  setIsFetchingTts(false);
+                  setTtsFallbackNotice(
+                    bi(
+                      `Local TTS (${localCfg.baseUrl}) failed (${prefetchError}).`,
+                      `本地 TTS 服务（${localCfg.baseUrl}）分段合成失败（${prefetchError}）。`
+                    )
+                  );
+                  opts?.onError?.();
+                  return;
+                }
+                // Still synthesizing next chunk in background; briefly show fetching state
+                setIsSpeaking(false);
+                setIsFetchingTts(true);
+                waiter.idx = nextIdx;
+                waiter.fn = () => {
+                  waiter.idx = null;
+                  waiter.fn = null;
+                  if (reqId !== speakRequestSeqRef.current) return;
+                  void playChunk(nextIdx);
+                };
+              },
+              onError: (msg) => {
+                chunkErr = msg;
+              },
+            });
+
+            if (reqId !== speakRequestSeqRef.current) {
+              clock.stop();
+              return;
+            }
+            if (src !== 'local-tts') {
+              setIsSpeaking(false);
+              setIsFetchingTts(false);
+              setTtsFallbackNotice(
+                bi(
+                  `Audio playback could not start (${chunkErr || 'autoplay blocked or invalid audio'}). Click Replay to try again.`,
+                  `音频播放失败（${chunkErr || '浏览器拦截了自动播放或音频格式异常'}），请再次点击“重播”或检查 TTS 输出格式。`
+                )
+              );
+              opts?.onError?.();
+            }
+          };
+
+          // 1) Synthesize chunk 0 immediately and start playback right away
+          setIsFetchingTts(true);
+          try {
+            const firstRes = await synthesizeLocalTts(chunks[0], tutorId, activeRate, localCfg);
+            if (reqId !== speakRequestSeqRef.current) return;
+            chunkResults[0] = {
+              audioBase64: firstRes.audioBase64,
+              mimeType: firstRes.mimeType,
+            };
+          } catch (err) {
+            if (reqId !== speakRequestSeqRef.current) return;
+            const detail = err instanceof Error ? err.message : 'Local TTS unreachable';
+            setIsFetchingTts(false);
+            setTtsFallbackNotice(
+              bi(
+                `Local TTS (${localCfg.baseUrl}) failed (${detail}). Verify your local TTS service is running and configured properly.`,
+                `本地 TTS 服务（${localCfg.baseUrl}）连接失败（${detail}），请确认本地服务已启动并配置正确。`
+              )
+            );
+            opts?.onError?.();
+            return;
+          }
+
+          // 2) Start playing chunk 0 immediately with exact WAV lip-sync
+          void playChunk(0);
+
+          // 3) Sequentially pre-fetch chunks 1..N in the background while earlier chunks play
+          void (async () => {
+            for (let i = 1; i < chunks.length; i++) {
+              if (reqId !== speakRequestSeqRef.current) return;
+              try {
+                const res = await synthesizeLocalTts(chunks[i], tutorId, activeRate, localCfg);
+                if (reqId !== speakRequestSeqRef.current) return;
+                chunkResults[i] = {
+                  audioBase64: res.audioBase64,
+                  mimeType: res.mimeType,
+                };
+                if (waiter.idx === i && waiter.fn) {
+                  waiter.fn();
+                }
+              } catch (err) {
+                if (reqId !== speakRequestSeqRef.current) return;
+                prefetchError = err instanceof Error ? err.message : 'Local TTS unreachable';
+                if (waiter.idx !== null && waiter.fn) {
+                  waiter.fn();
+                }
+                return;
+              }
+            }
+
+            // All chunks synthesized cleanly: stitch once and cache for instant replays
+            if (reqId === speakRequestSeqRef.current && chunkResults.every((c) => c !== null)) {
+              try {
+                const finalMime = chunkResults[0]!.mimeType || 'audio/wav';
+                const parts = chunkResults.map((c) => base64ToBytesLocal(c!.audioBase64));
+                const combined = concatLocalTtsAudioChunks(parts, finalMime);
+                const exactBuf = combined.buffer.slice(
+                  combined.byteOffset,
+                  combined.byteOffset + combined.byteLength
+                ) as ArrayBuffer;
+                opts?.onAudioFetched?.(arrayBufferToBase64(exactBuf), finalMime, 'local');
+              } catch {
+                // Non-fatal: playback already works per chunk
+              }
+            }
+          })();
+
+          return;
+        }
+
         setIsFetchingTts(true);
         try {
           const localRes = await synthesizeLocalTts(
