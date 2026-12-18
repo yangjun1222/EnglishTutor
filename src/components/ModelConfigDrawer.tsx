@@ -294,8 +294,8 @@ export function ModelConfigDrawer({
                 <div className="space-y-3 text-[11px] pt-1 border-t border-[#1B2536]">
                   <p className="text-[11px] text-[#98A8BF] leading-relaxed">
                     {bi(
-                      'Used for Tutor Chat, .md lesson prep, Stage 3 free practice replies, and speech transcription. No default model is preset—enter your own endpoint URL and model name.',
-                      '用于英语自由对话、.md 教案生成与 Stage 3 对练反馈。系统不默认绑定 Gemini，请自行填写模型 URL 与模型名称（或点击下方快捷模板填入）。'
+                      'Used for Tutor Chat, .md lesson prep, and Stage 3 free practice replies (microphone STT uses your browser’s built-in Web Speech API). No default model is preset—enter your own endpoint URL and model name.',
+                      '用于英语自由对话、.md 教案生成与 Stage 3 对练反馈（麦克风语音识别统一使用浏览器自带 Web Speech API，无需外部 STT）。系统不默认绑定 Gemini，请自行填写模型 URL 与模型名称（或点击下方快捷模板填入）。'
                     )}
                   </p>
 

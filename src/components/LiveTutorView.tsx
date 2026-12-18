@@ -94,6 +94,59 @@ interface LiveTutorViewProps {
   onOpenAssetFactory: () => void;
 }
 
+interface BrowserSpeechRecognitionAlternative {
+  transcript: string;
+  confidence: number;
+}
+
+interface BrowserSpeechRecognitionResult {
+  readonly isFinal: boolean;
+  readonly length: number;
+  [index: number]: BrowserSpeechRecognitionAlternative;
+}
+
+interface BrowserSpeechRecognitionResultList {
+  readonly length: number;
+  [index: number]: BrowserSpeechRecognitionResult;
+}
+
+interface BrowserSpeechRecognitionEvent {
+  readonly resultIndex: number;
+  readonly results: BrowserSpeechRecognitionResultList;
+}
+
+interface BrowserSpeechRecognitionErrorEvent {
+  readonly error: string;
+  readonly message?: string;
+}
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
+  onerror: ((event: BrowserSpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  onsoundstart: (() => void) | null;
+  onspeechstart: (() => void) | null;
+  onspeechend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecognition;
+
+function getBrowserSpeechRecognitionCtor(): BrowserSpeechRecognitionConstructor | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {
+    SpeechRecognition?: BrowserSpeechRecognitionConstructor;
+    webkitSpeechRecognition?: BrowserSpeechRecognitionConstructor;
+  };
+  return win.SpeechRecognition || win.webkitSpeechRecognition || null;
+}
+
 const WELCOME_MESSAGE_A =
   "Hi there! I'm Claire. Try typing a sentence, speaking with the mic, or clicking a pronunciation drill so we can practice together.";
 const WELCOME_MESSAGE_B =
@@ -286,10 +339,12 @@ export function LiveTutorView({
   const chatScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const prevChatCountRef = useRef<number>(messages.length);
   const prevIsThinkingRef = useRef<boolean>(false);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recordedChunksRef = useRef<Blob[]>([]);
-  const micStreamRef = useRef<MediaStream | null>(null);
-  const micAudioCtxRef = useRef<AudioContext | null>(null);
+  const speechRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const finalTranscriptRef = useRef<string>('');
+  const latestTranscriptRef = useRef<string>('');
+  const micSubmittedRef = useRef<boolean>(false);
+  const micErrorOccurredRef = useRef<boolean>(false);
+  const micSpeechPulseRef = useRef<number>(0);
   const micMeterRafRef = useRef<number | null>(null);
   const micTimerRef = useRef<number | null>(null);
   const micCancelRef = useRef<boolean>(false);
@@ -1481,16 +1536,7 @@ export function LiveTutorView({
       window.clearInterval(micTimerRef.current);
       micTimerRef.current = null;
     }
-    if (micAudioCtxRef.current) {
-      void micAudioCtxRef.current.close().catch(() => {
-        // Ignore close error
-      });
-      micAudioCtxRef.current = null;
-    }
-    if (micStreamRef.current) {
-      micStreamRef.current.getTracks().forEach((t) => t.stop());
-      micStreamRef.current = null;
-    }
+    micSpeechPulseRef.current = 0;
     setMicLevel(0);
     setMicDurationSec(0);
   }, []);
@@ -1498,12 +1544,17 @@ export function LiveTutorView({
   useEffect(() => {
     return () => {
       micCancelRef.current = true;
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      if (speechRecognitionRef.current) {
         try {
-          mediaRecorderRef.current.stop();
+          speechRecognitionRef.current.abort();
         } catch {
-          // Ignore
+          try {
+            speechRecognitionRef.current.stop();
+          } catch {
+            // Ignore
+          }
         }
+        speechRecognitionRef.current = null;
       }
       cleanupMicResources();
     };
@@ -1511,257 +1562,230 @@ export function LiveTutorView({
 
   const handleCancelMicrophone = useCallback(() => {
     micCancelRef.current = true;
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+    if (speechRecognitionRef.current) {
       try {
-        mediaRecorderRef.current.stop();
+        speechRecognitionRef.current.abort();
       } catch {
-        // Ignore
+        try {
+          speechRecognitionRef.current.stop();
+        } catch {
+          // Ignore
+        }
       }
+      speechRecognitionRef.current = null;
     }
+    finalTranscriptRef.current = '';
+    latestTranscriptRef.current = '';
     cleanupMicResources();
     setIsRecording(false);
+    setIsTranscribing(false);
     setInterimTranscript('');
     setMicError(null);
   }, [cleanupMicResources]);
 
-  // Microphone input: MediaRecorder + live AudioContext meter -> /api/tutor/transcribe (requires configured LLM)
+  // Microphone input: unified Browser Built-in STT (Web Speech API SpeechRecognition / webkitSpeechRecognition)
   async function handleToggleMicrophone() {
     setChatError(null);
     setMicError(null);
 
-    // Stop active recording & submit
+    // Stop active recognition & submit recognized speech
     if (isRecording) {
       micCancelRef.current = false;
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      const activeRecognition = speechRecognitionRef.current;
+      if (activeRecognition) {
+        setIsTranscribing(true);
         try {
-          mediaRecorderRef.current.stop();
+          activeRecognition.stop();
         } catch {
           cleanupMicResources();
+          setIsRecording(false);
+          setIsTranscribing(false);
+          speechRecognitionRef.current = null;
         }
+      } else {
+        cleanupMicResources();
+        setIsRecording(false);
       }
-      setIsRecording(false);
       return;
     }
 
-    // Pause tutor playback immediately so the mic never records the tutor's own voice
+    // Pause tutor playback immediately so the mic never picks up the tutor's own voice
     clockRef.current?.stop();
     setIsSpeaking(false);
+
+    const SpeechRecognitionCtor = getBrowserSpeechRecognitionCtor();
+    if (!SpeechRecognitionCtor) {
+      const unsupportedMsg = bi(
+        'Your browser does not support built-in speech recognition (Web Speech API). Please use Chrome, Edge, or Safari, or reply with your keyboard.',
+        '当前浏览器不支持自带的语音识别（Web Speech API）。建议使用 Chrome、Edge 或 Safari 浏览器，或直接使用键盘输入回答。'
+      );
+      setMicError(unsupportedMsg);
+      setChatError(unsupportedMsg);
+      return;
+    }
+
     micCancelRef.current = false;
+    micSubmittedRef.current = false;
+    micErrorOccurredRef.current = false;
+    finalTranscriptRef.current = '';
+    latestTranscriptRef.current = '';
+    setInterimTranscript('');
 
-    // Primary Path: MediaRecorder + Gemini /api/tutor/transcribe
-    const canUseMediaRecorder =
-      typeof navigator !== 'undefined' &&
-      Boolean(navigator.mediaDevices?.getUserMedia) &&
-      typeof MediaRecorder !== 'undefined';
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognition.lang = 'en-US';
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+      speechRecognitionRef.current = recognition;
 
-    if (canUseMediaRecorder) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-        });
-        micStreamRef.current = stream;
+      // Subtle visual meter driven by Web Speech API sound/speech/result events
+      // (avoids opening a competing getUserMedia stream that can block SpeechRecognition on some browsers)
+      micSpeechPulseRef.current = 0.25;
+      let lastLevelAt = 0;
+      const meterLoop = (now: number) => {
+        if (speechRecognitionRef.current !== recognition) return;
+        micMeterRafRef.current = requestAnimationFrame(meterLoop);
+        if (now - lastLevelAt < 65) return;
+        lastLevelAt = now;
+        micSpeechPulseRef.current = Math.max(0.14, micSpeechPulseRef.current * 0.88);
+        const wave = 0.08 * Math.sin(now * 0.012);
+        setMicLevel(Math.max(0.08, Math.min(1, micSpeechPulseRef.current + wave)));
+      };
+      micMeterRafRef.current = requestAnimationFrame(meterLoop);
 
-        // Pick best supported container format across Chrome / Edge / Safari / Firefox
-        const candidateMimes = [
-          'audio/webm;codecs=opus',
-          'audio/webm',
-          'audio/mp4',
-          'audio/ogg;codecs=opus',
-        ];
-        const supportedMime =
-          typeof MediaRecorder.isTypeSupported === 'function'
-            ? candidateMimes.find((m) => MediaRecorder.isTypeSupported(m)) || ''
-            : '';
+      const startedAt = Date.now();
+      setMicDurationSec(0);
+      micTimerRef.current = window.setInterval(() => {
+        setMicDurationSec(Math.floor((Date.now() - startedAt) / 1000));
+      }, 250);
 
-        const recorder = supportedMime
-          ? new MediaRecorder(stream, {mimeType: supportedMime})
-          : new MediaRecorder(stream);
+      recognition.onsoundstart = () => {
+        micSpeechPulseRef.current = Math.max(micSpeechPulseRef.current, 0.55);
+      };
 
-        recordedChunksRef.current = [];
-        mediaRecorderRef.current = recorder;
+      recognition.onspeechstart = () => {
+        micSpeechPulseRef.current = 0.92;
+      };
 
-        // Live audio level meter so user gets instant feedback when speaking "Yes" or sentences
-        try {
-          const AudioCtx =
-            window.AudioContext ||
-            (window as unknown as {webkitAudioContext?: typeof AudioContext})
-              .webkitAudioContext;
-          if (AudioCtx) {
-            const audioCtx = new AudioCtx();
-            micAudioCtxRef.current = audioCtx;
-            const source = audioCtx.createMediaStreamSource(stream);
-            const analyser = audioCtx.createAnalyser();
-            analyser.fftSize = 256;
-            source.connect(analyser);
-            const dataArr = new Uint8Array(analyser.frequencyBinCount);
-            let lastLevelAt = 0;
+      recognition.onspeechend = () => {
+        micSpeechPulseRef.current = 0.22;
+      };
 
-            const measureLoop = (now: number) => {
-              if (!micAudioCtxRef.current) return;
-              micMeterRafRef.current = requestAnimationFrame(measureLoop);
-              if (now - lastLevelAt < 50) return;
-              lastLevelAt = now;
-              analyser.getByteTimeDomainData(dataArr);
-              let sumSq = 0;
-              for (let i = 0; i < dataArr.length; i++) {
-                const v = (dataArr[i] - 128) / 128;
-                sumSq += v * v;
-              }
-              const rms = Math.sqrt(sumSq / dataArr.length);
-              setMicLevel(Math.min(1, rms * 5.2));
-            };
-            micMeterRafRef.current = requestAnimationFrame(measureLoop);
+      recognition.onresult = (event) => {
+        let finalText = '';
+        let interimText = '';
+        for (let i = 0; i < event.results.length; i++) {
+          const result = event.results[i];
+          const piece = result?.[0]?.transcript || '';
+          if (result?.isFinal) {
+            finalText += piece;
+          } else {
+            interimText += piece;
           }
-        } catch {
-          // Audio meter is optional; recording still works without it
         }
+        finalTranscriptRef.current = finalText.replace(/\s+/g, ' ').trim();
+        const combined = `${finalText} ${interimText}`.replace(/\s+/g, ' ').trim();
+        latestTranscriptRef.current = combined;
+        setInterimTranscript(combined);
+        micSpeechPulseRef.current = 0.88;
+      };
 
-        const startedAt = Date.now();
-        setMicDurationSec(0);
-        micTimerRef.current = window.setInterval(() => {
-          setMicDurationSec(Math.floor((Date.now() - startedAt) / 1000));
-        }, 250);
-
-        recorder.ondataavailable = (e) => {
-          if (e.data && e.data.size > 0) {
-            recordedChunksRef.current.push(e.data);
-          }
-        };
-
-        recorder.onstop = async () => {
-          const wasCancelled = micCancelRef.current;
-          const actualMime = recorder.mimeType || supportedMime || 'audio/webm';
-          const chunks = recordedChunksRef.current;
-          recordedChunksRef.current = [];
-          mediaRecorderRef.current = null;
-          cleanupMicResources();
-          setIsRecording(false);
-
-          if (wasCancelled) return;
-
-          const blob = new Blob(chunks, {type: actualMime});
-          if (blob.size < 60) {
-            setMicError(
-              bi(
-                'Recording was too short. Click the mic, speak clearly (e.g. "Yes"), then click Stop & Send.',
-                '录音时间过短，未收到声音。请点击麦克风后清晰说出回答（例如 "Yes"），再点击“说完发送”。'
-              )
-            );
-            return;
-          }
-
-          setIsTranscribing(true);
-          try {
-            const base64 = await new Promise<string>((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onloadend = () => {
-                const str = String(reader.result || '');
-                resolve(str.split(',')[1] || '');
-              };
-              reader.onerror = () => reject(new Error('Failed to encode microphone recording.'));
-              reader.readAsDataURL(blob);
-            });
-
-            const res = await fetch('/api/tutor/transcribe', {
-              method: 'POST',
-              headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({
-                audioBase64: base64,
-                mimeType: actualMime,
-                llmConfig: llmConfigRef.current,
-              }),
-            });
-            const data = (await res.json()) as {transcript?: string; error?: string};
-            if (!res.ok) {
-              throw new Error(data.error || 'Could not transcribe microphone audio.');
-            }
-
-            const spoken = (data.transcript || '').trim();
-            if (!spoken) {
-              setMicError(
-                bi(
-                  'No clear English speech was heard. Try speaking closer to the mic or type your reply.',
-                  '未听清你的英语回答，请靠近麦克风再试一次，或直接用键盘输入回答。'
-                )
-              );
-              return;
-            }
-
-            if (practiceMicSubmitRef.current) {
-              practiceMicSubmitRef.current(spoken);
-            } else {
-              void handleSendMessage(spoken);
-            }
-          } catch (err) {
-            const errMsg =
-              err instanceof Error
-                ? err.message
-                : bi(
-                    'Could not transcribe microphone audio.',
-                    '语音识别暂时失败，请重试或用键盘输入。'
-                  );
-            setMicError(errMsg);
-            setChatError(errMsg);
-          } finally {
-            setIsTranscribing(false);
-          }
-        };
-
-        setIsRecording(true);
-        // 200ms timeslice ensures even brief 0.3s "Yes"/"No" answers always emit audio chunks
-        recorder.start(200);
-        return;
-      } catch (err) {
-        cleanupMicResources();
-        setIsRecording(false);
-        const errName = err instanceof DOMException ? err.name : '';
-        if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
-          const msg = bi(
+      recognition.onerror = (event) => {
+        if (micCancelRef.current || event.error === 'aborted') {
+          return;
+        }
+        if (event.error === 'no-speech' && latestTranscriptRef.current.trim()) {
+          // Already captured speech before silence; let onend submit it
+          return;
+        }
+        micErrorOccurredRef.current = true;
+        let msg = bi(
+          'Browser speech recognition failed. Please try again or reply with your keyboard.',
+          '浏览器语音识别暂时失败，请重试或直接使用键盘输入回答。'
+        );
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          msg = bi(
             'Microphone permission was denied. Allow mic access in your browser address bar (or open in a new tab), or reply with your keyboard.',
             '浏览器未授予麦克风权限。请点击地址栏左侧允许麦克风（或在右上角新标签页打开后授权），也可以直接使用键盘输入回答。'
           );
-          setMicError(msg);
-          setChatError(msg);
-          return;
-        }
-        if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
-          const msg = bi(
-            'No microphone device was found. Check your system audio input or type your reply.',
-            '未检测到可用的麦克风设备，请检查系统音频输入设置，或直接用键盘输入回答。'
+        } else if (event.error === 'audio-capture') {
+          msg = bi(
+            'No microphone device was found or it is busy in another app. Check your audio input or type your reply.',
+            '未检测到可用的麦克风设备，或麦克风正被其他程序占用，请检查设置或直接用键盘输入回答。'
           );
-          setMicError(msg);
-          setChatError(msg);
-          return;
-        }
-        if (errName === 'NotReadableError' || errName === 'TrackStartError') {
-          const msg = bi(
-            'Your microphone is currently busy in another app. Close it and try again, or type your reply.',
-            '麦克风正被其他程序占用，请关闭后重试，或直接使用键盘输入。'
+        } else if (event.error === 'no-speech') {
+          msg = bi(
+            'No clear English speech was heard. Try speaking closer to the mic or type your reply.',
+            '未听清你的英语回答，请靠近麦克风再试一次，或直接用键盘输入回答。'
           );
-          setMicError(msg);
-          setChatError(msg);
-          return;
+        } else if (event.error === 'network') {
+          msg = bi(
+            'Browser built-in speech recognition encountered a network error. Please check your browser connection or type your reply.',
+            '浏览器自带语音识别遇到网络异常，请检查网络连接后重试，或直接使用键盘输入回答。'
+          );
         }
-        const msg = bi(
-          'Could not start microphone recording. Please check your browser microphone permissions or reply with your keyboard.',
-          '无法启动麦克风录音，请检查浏览器权限设置或直接使用键盘输入回答。'
-        );
         setMicError(msg);
         setChatError(msg);
-        return;
-      }
-    }
+      };
 
-    const unsupportedMsg = bi(
-      'Microphone recording is not supported in this browser view. Try opening in a new tab or replying with your keyboard.',
-      '当前浏览器视图不支持麦克风录音，请尝试在新标签页打开，或直接使用键盘输入回答。'
-    );
-    setMicError(unsupportedMsg);
-    setChatError(unsupportedMsg);
+      recognition.onend = () => {
+        const wasCancelled = micCancelRef.current;
+        const hadError = micErrorOccurredRef.current;
+        const alreadySubmitted = micSubmittedRef.current;
+        const spoken = (finalTranscriptRef.current || latestTranscriptRef.current).trim();
+
+        if (speechRecognitionRef.current === recognition) {
+          speechRecognitionRef.current = null;
+        }
+        cleanupMicResources();
+        setIsRecording(false);
+        setIsTranscribing(false);
+        setInterimTranscript('');
+
+        if (wasCancelled || hadError || alreadySubmitted) {
+          return;
+        }
+
+        if (!spoken) {
+          setMicError(
+            bi(
+              'No clear English speech was heard. Try speaking closer to the mic or type your reply.',
+              '未听清你的英语回答，请靠近麦克风再试一次，或直接用键盘输入回答。'
+            )
+          );
+          return;
+        }
+
+        micSubmittedRef.current = true;
+        if (practiceMicSubmitRef.current) {
+          practiceMicSubmitRef.current(spoken);
+        } else {
+          void handleSendMessage(spoken);
+        }
+      };
+
+      setIsRecording(true);
+      recognition.start();
+    } catch (err) {
+      speechRecognitionRef.current = null;
+      cleanupMicResources();
+      setIsRecording(false);
+      setIsTranscribing(false);
+      const errName = err instanceof DOMException ? err.name : '';
+      const msg =
+        errName === 'NotAllowedError' || errName === 'PermissionDeniedError'
+          ? bi(
+              'Microphone permission was denied. Allow mic access in your browser address bar (or open in a new tab), or reply with your keyboard.',
+              '浏览器未授予麦克风权限。请点击地址栏左侧允许麦克风（或在右上角新标签页打开后授权），也可以直接使用键盘输入回答。'
+            )
+          : bi(
+              'Could not start browser built-in speech recognition. Please check microphone permissions or reply with your keyboard.',
+              '无法启动浏览器自带语音识别，请检查浏览器麦克风权限设置或直接使用键盘输入回答。'
+            );
+      setMicError(msg);
+      setChatError(msg);
+    }
   }
 
   return (
