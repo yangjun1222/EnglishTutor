@@ -579,8 +579,8 @@ export function HelpGuideView({
             </div>
             <p className="text-[#98A8BF] leading-relaxed">
               {bi(
-                'Switch freely between zero-setup Browser Built-in TTS (Web Speech API) and Local TTS (e.g. Kokoro-82M sub-second WAV).',
-                '可在开箱即用的「浏览器自带 TTS（Web Speech API）」与「本地 TTS（如 Kokoro-82M）」之间一键切换。'
+                'Switch freely between zero-setup Browser Built-in TTS (Web Speech API — instant start, no config needed, though lip-sync is less accurate) and Local TTS (e.g. Kokoro-82M WAV — accurate PCM energy-envelope lip-sync, with higher synthesis latency on long passages).',
+                '可在「浏览器自带 TTS（免配置、即开即用，但口型同步精度一般，长句容易偏快）」与「本地 TTS（如 Kokoro-82M，口型同步精准，但长段落合成耗时更长）」之间一键切换。'
               )}
             </p>
           </div>
@@ -1072,19 +1072,19 @@ export function HelpGuideView({
             <div className="text-[11px] font-mono text-[#34D399]">
               {bi(
                 '06 · LOCAL KOKORO-82M (KOKORO-FASTAPI) DEPLOYMENT',
-                '06 · 本地部署 Kokoro-82M（Kokoro-FastAPI）高清实时语音指南'
+                '06 · 本地部署 Kokoro-82M（Kokoro-FastAPI）高清语音指南'
               )}
             </div>
             <h2 className="text-xl font-bold text-[#E8EEF7] font-display">
               {bi(
-                'Zero-Quota, Sub-Second Local English Voice Service',
-                '零限流、近实时响应的本地英语 TTS 部署与接入说明'
+                'Zero-Quota Local English Voice Service (Accurate Lip-Sync)',
+                '零限流、高精口型同步的本地英语 TTS 部署与接入说明'
               )}
             </h2>
             <p className="text-xs sm:text-sm text-[#98A8BF] leading-relaxed">
               {bi(
-                'Kokoro-82M is a lightweight 82M-parameter Apache 2.0 English neural TTS engine. Paired with Kokoro-FastAPI, it exposes an OpenAI-compatible /v1/audio/speech endpoint returning crisp WAV audio in ~0.3–0.8s on CPU (~150ms on GPU), completely avoiding cloud 429 rate limits while preserving 1ms PCM energy-envelope lip-sync.',
-                'Kokoro-82M 是一款仅 82M 参数的 Apache 2.0 开源英语语音模型；通过 Kokoro-FastAPI 容器化后即可提供标准的 OpenAI 兼容 /v1/audio/speech 接口。在普通 CPU 上仅需约 0.3–0.8 秒（GPU 约 150ms）即可生成高清 WAV 音频，彻底摆脱云端 429 限流，并完整支持本应用 1ms 音频包络口型同步。'
+                'Kokoro-82M is a lightweight 82M-parameter Apache 2.0 English neural TTS engine. Paired with Kokoro-FastAPI, it exposes an OpenAI-compatible /v1/audio/speech endpoint generating crisp WAV audio with zero cloud rate limits and accurate PCM energy-envelope lip-sync. Actual latency scales with text length: short sentences respond quickly, while long passages (e.g. 150-word blind listening) take noticeably longer even on GPU—this app automatically splits long passages by sentence, plays the first chunk immediately, and pre-fetches the rest in the background. By contrast, Browser Built-in TTS needs zero configuration and starts instantly, but cannot expose raw waveforms so its lip-sync is noticeably less accurate.',
+                'Kokoro-82M 是一款仅 82M 参数的 Apache 2.0 开源英语语音模型；通过 Kokoro-FastAPI 容器化后即可提供标准的 OpenAI 兼容 /v1/audio/speech 接口，摆脱云端 429 限流并完整支持基于真实 WAV 波形包络的高精度口型同步。实际耗时与文本长度成正比：短句响应较快，但大段文本（如约 150 词的盲听短文）即便在 GPU 上也会有明显延时，文本越长等待越久（程序已支持按句分段、首段先播并在后台顺序预合成以改善体感）。相比之下，浏览器自带 TTS 无需任何配置、即开即用，但无法获取真实音频波形，口型同步精度不佳。'
               )}
             </p>
           </div>
@@ -1104,7 +1104,7 @@ export function HelpGuideView({
           <CopyCommandBlock
             label={bi(
               'Option A · CPU Docker (Works on macOS / Windows / Linux without GPU)',
-              '方案 A · 纯 CPU 一键 Docker 启动（无独立显卡推荐，约 0.3–0.8s 出声）'
+              '方案 A · 纯 CPU 一键 Docker 启动（无独立显卡推荐，大段文本耗时较长）'
             )}
             code={`docker run -d --name kokoro-tts \\
   -p 8880:8880 \\
@@ -1116,8 +1116,8 @@ export function HelpGuideView({
 
           <CopyCommandBlock
             label={bi(
-              'Option B · NVIDIA GPU Docker (Ultra-low ~100–200ms latency)',
-              '方案 B · NVIDIA GPU 加速版（百毫秒级极速响应）'
+              'Option B · NVIDIA GPU Docker (Faster than CPU; long passages still have noticeable latency)',
+              '方案 B · NVIDIA GPU 加速版（比 CPU 更快，但大段语音仍有明显延时）'
             )}
             code={`docker run --gpus all -d --name kokoro-tts \\
   -p 8880:8880 \\
