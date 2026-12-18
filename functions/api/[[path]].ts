@@ -322,6 +322,7 @@ async function callConfiguredLlm(
     temperatureOverride?: number;
     maxTokens?: number;
     timeoutMs?: number;
+    allowReasoningFallback?: boolean;
   }
 ): Promise<{text: string; targetUrl: string; modelName: string}> {
   const cfg = validateAndNormalizeLlmConfig(rawConfig);
@@ -399,9 +400,13 @@ async function callConfiguredLlm(
       }
 
       const json = (await upstream.json()) as {
-        candidates?: Array<{content?: {parts?: Array<{text?: string}>}}>;
+        candidates?: Array<{content?: {parts?: Array<{text?: string; thought?: boolean}>}}>;
       };
-      const text = (json.candidates?.[0]?.content?.parts || [])
+      const parts = json.candidates?.[0]?.content?.parts || [];
+      const answerParts = parts.filter((p) => !p.thought);
+      const selectedParts =
+        answerParts.length > 0 ? answerParts : params.allowReasoningFallback ? parts : [];
+      const text = selectedParts
         .map((p) => p.text || '')
         .join('')
         .trim();
@@ -482,14 +487,22 @@ async function callConfiguredLlm(
     }
 
     const json = (await upstream.json()) as {
-      choices?: Array<{message?: {content?: unknown}; text?: string}>;
+      choices?: Array<{
+        message?: {content?: unknown; reasoning_content?: unknown; reasoning?: unknown};
+        text?: string;
+      }>;
       output_text?: string;
     };
-    const rawText =
+    const primaryText =
       extractOpenAiContent(json.choices?.[0]?.message?.content) ||
       json.choices?.[0]?.text ||
       json.output_text ||
       '';
+    const reasoningFallback = params.allowReasoningFallback
+      ? extractOpenAiContent(json.choices?.[0]?.message?.reasoning_content) ||
+        extractOpenAiContent(json.choices?.[0]?.message?.reasoning)
+      : '';
+    const rawText = primaryText.trim() ? primaryText : reasoningFallback;
     const text = rawText.trim();
     if (!text) {
       throw new ConfigHttpError(502, 'LLM_EMPTY_RESPONSE', 'Configured LLM returned an empty response.');
@@ -589,8 +602,8 @@ export async function onRequest(context: PagesFunctionContext): Promise<Response
         systemInstruction: 'Reply briefly in English with at most 8 words confirming you are ready.',
         messages: [{role: 'user', text: 'Say hello and confirm our English session is ready.'}],
         temperatureOverride: 0.2,
-        maxTokens: 40,
         timeoutMs: 25000,
+        allowReasoningFallback: true,
       });
       return jsonResponse({
         ok: true,

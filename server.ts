@@ -318,6 +318,7 @@ async function callConfiguredLlm(
     expectJson?: boolean;
     geminiResponseSchema?: unknown;
     timeoutMs?: number;
+    allowReasoningFallback?: boolean;
   }
 ): Promise<{text: string; targetUrl: string; modelName: string}> {
   const cfg = validateAndNormalizeLlmConfig(rawConfig);
@@ -496,7 +497,14 @@ async function callConfiguredLlm(
     throw new ConfigHttpError(502, 'INVALID_LLM_PAYLOAD', 'LLM endpoint returned non-JSON response.');
   }
 
-  const outText = extractOpenAiMessageText(parsedBody).trim();
+  let outText = extractOpenAiMessageText(parsedBody).trim();
+  if (!outText && params.allowReasoningFallback && parsedBody && typeof parsedBody === 'object') {
+    const firstChoice = (parsedBody as {choices?: Array<{message?: {reasoning_content?: unknown; reasoning?: unknown}}>}).choices?.[0];
+    const rc = firstChoice?.message?.reasoning_content ?? firstChoice?.message?.reasoning;
+    if (typeof rc === 'string' && rc.trim()) {
+      outText = rc.trim();
+    }
+  }
   if (!outText) {
     throw new ConfigHttpError(502, 'EMPTY_LLM_RESPONSE', 'Configured LLM returned an empty response.');
   }
@@ -593,7 +601,8 @@ async function startServer() {
       const result = await callConfiguredLlm(llmConfig, {
         systemInstruction: 'Reply briefly to verify connectivity.',
         messages: [{role: 'user', text: 'Say "Connected and ready" in 3 words.'}],
-        timeoutMs: 20000,
+        timeoutMs: 25000,
+        allowReasoningFallback: true,
       });
       res.json({
         ok: true,
