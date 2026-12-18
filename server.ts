@@ -184,14 +184,20 @@ function resolveGeminiGenerateContentUrl(baseUrlRaw: string, modelName: string):
 }
 
 function parseLlmJsonOrThrow<T>(rawText: string, contextLabel: string): T {
+  const extracted = extractJsonText(rawText);
   try {
-    return JSON.parse(extractJsonText(rawText)) as T;
+    return JSON.parse(extracted) as T;
   } catch {
-    throw new ConfigHttpError(
-      502,
-      'INVALID_LLM_JSON',
-      `${contextLabel} returned invalid JSON. Please try again or switch to a JSON-capable model.`
-    );
+    const cleaned = extracted.replace(/,\s*([}\]])/g, '$1');
+    try {
+      return JSON.parse(cleaned) as T;
+    } catch {
+      throw new ConfigHttpError(
+        502,
+        'INVALID_LLM_JSON',
+        `${contextLabel} returned invalid JSON. Please try again or switch to a JSON-capable model.`
+      );
+    }
   }
 }
 
@@ -441,13 +447,24 @@ async function callConfiguredLlm(
     headers.Authorization = `Bearer ${cfg.apiKey}`;
   }
 
-  const sendOpenAiRequest = async (useResponseFormat: boolean) => {
+  const sendOpenAiRequest = async (useResponseFormat: boolean, reinforceJson = false) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      const reqMessages =
+        reinforceJson && params.expectJson
+          ? [
+              ...openAiMessages,
+              {
+                role: 'system' as const,
+                content:
+                  'REMINDER: Output ONLY a single strictly valid raw JSON object with the exact required keys. No markdown fences, no extra prose.',
+              },
+            ]
+          : openAiMessages;
       const payload: Record<string, unknown> = {
         model: cfg.modelName,
-        messages: openAiMessages,
+        messages: reqMessages,
         temperature: cfg.temperature,
         stream: false,
       };
@@ -512,7 +529,7 @@ async function callConfiguredLlm(
   ) {
     // Retry once without response_format for relays/models that reject json_object
     usedResponseFormat = false;
-    attempt = await sendOpenAiRequest(false);
+    attempt = await sendOpenAiRequest(false, true);
   }
 
   if (!attempt.ok) {
@@ -534,7 +551,7 @@ async function callConfiguredLlm(
   if (!outText) {
     // DeepSeek and several OpenAI-compatible models occasionally return HTTP 200 with empty content
     // under response_format: { type: 'json_object' } (or transiently). Retry once without response_format.
-    const retryAttempt = await sendOpenAiRequest(false);
+    const retryAttempt = await sendOpenAiRequest(false, Boolean(params.expectJson));
     if (retryAttempt.ok) {
       try {
         const retryBody: unknown = JSON.parse(retryAttempt.respText);
@@ -1447,12 +1464,42 @@ async function startServer() {
         },
       });
 
-      const parsed = parseLlmJsonOrThrow<{
+      let parsed: {
         reply?: string;
         recast?: string;
         usedWordIds?: string[];
         advanceQuestion?: boolean;
-      }>(response.text, 'Practice reply LLM');
+      };
+      try {
+        parsed = parseLlmJsonOrThrow<{
+          reply?: string;
+          recast?: string;
+          usedWordIds?: string[];
+          advanceQuestion?: boolean;
+        }>(response.text, 'Practice reply LLM');
+      } catch {
+        // Fallback when an OpenAI-compatible model (e.g. DeepSeek without json_object mode)
+        // replies in plain spoken English or partially malformed JSON instead of strict JSON.
+        const raw = String(response.text || '').trim();
+        const replyFieldMatch = raw.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+        const recastFieldMatch = raw.match(/"recast"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+        const advanceFieldMatch = raw.match(/"advanceQuestion"\s*:\s*(true|false)/i);
+        const unescapeStr = (v: string) =>
+          v.replace(/\\"/g, '"').replace(/\\n/g, ' ').replace(/\\\\/g, '\\').trim();
+        const fallbackReply = replyFieldMatch
+          ? unescapeStr(replyFieldMatch[1])
+          : raw.replace(/^```(?:json)?|```$/gi, '').trim();
+        const fallbackRecast = recastFieldMatch ? unescapeStr(recastFieldMatch[1]) : '';
+        const shouldAdvance = advanceFieldMatch
+          ? advanceFieldMatch[1].toLowerCase() === 'true'
+          : activeQuestion?.type === 'yes_no' || trimmedUserMsg.split(/\s+/).filter(Boolean).length >= 3;
+        parsed = {
+          reply: fallbackReply,
+          recast: fallbackRecast,
+          usedWordIds: [],
+          advanceQuestion: shouldAdvance,
+        };
+      }
 
       const validIds = new Set(targetWords.map((w) => w.id));
       const detectedIds = new Set<string>(
