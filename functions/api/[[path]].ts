@@ -486,6 +486,39 @@ async function callConfiguredLlm(
       );
     }
 
+    const extractReply = (payload: {
+      choices?: Array<{
+        message?: {content?: unknown; reasoning_content?: unknown; reasoning?: unknown};
+        text?: string;
+      }>;
+      output_text?: string;
+    }): string => {
+      const primary = (
+        extractOpenAiContent(payload.choices?.[0]?.message?.content) ||
+        payload.choices?.[0]?.text ||
+        payload.output_text ||
+        ''
+      ).trim();
+      if (primary) return primary;
+      const rc = (
+        extractOpenAiContent(payload.choices?.[0]?.message?.reasoning_content) ||
+        extractOpenAiContent(payload.choices?.[0]?.message?.reasoning)
+      ).trim();
+      if (rc) {
+        if (params.allowReasoningFallback) return rc;
+        if (params.expectJson) {
+          const maybeJson = extractJsonText(rc);
+          try {
+            JSON.parse(maybeJson);
+            return maybeJson;
+          } catch {
+            // Ignore non-JSON reasoning text
+          }
+        }
+      }
+      return '';
+    };
+
     const json = (await upstream.json()) as {
       choices?: Array<{
         message?: {content?: unknown; reasoning_content?: unknown; reasoning?: unknown};
@@ -493,17 +526,26 @@ async function callConfiguredLlm(
       }>;
       output_text?: string;
     };
-    const primaryText =
-      extractOpenAiContent(json.choices?.[0]?.message?.content) ||
-      json.choices?.[0]?.text ||
-      json.output_text ||
-      '';
-    const reasoningFallback = params.allowReasoningFallback
-      ? extractOpenAiContent(json.choices?.[0]?.message?.reasoning_content) ||
-        extractOpenAiContent(json.choices?.[0]?.message?.reasoning)
-      : '';
-    const rawText = primaryText.trim() ? primaryText : reasoningFallback;
-    const text = rawText.trim();
+    let text = extractReply(json);
+    if (!text) {
+      // DeepSeek / OpenAI-compatible json_object mode can return HTTP 200 with empty content; retry once without response_format
+      const retryUpstream = await fetch(targetUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(buildPayload(false)),
+        signal: controller.signal,
+      });
+      if (retryUpstream.ok) {
+        const retryJson = (await retryUpstream.json().catch(() => ({}))) as {
+          choices?: Array<{
+            message?: {content?: unknown; reasoning_content?: unknown; reasoning?: unknown};
+            text?: string;
+          }>;
+          output_text?: string;
+        };
+        text = extractReply(retryJson);
+      }
+    }
     if (!text) {
       throw new ConfigHttpError(502, 'LLM_EMPTY_RESPONSE', 'Configured LLM returned an empty response.');
     }

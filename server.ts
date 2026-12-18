@@ -449,6 +449,7 @@ async function callConfiguredLlm(
         model: cfg.modelName,
         messages: openAiMessages,
         temperature: cfg.temperature,
+        stream: false,
       };
       if (useResponseFormat) {
         payload.response_format = {type: 'json_object'};
@@ -471,14 +472,46 @@ async function callConfiguredLlm(
     }
   };
 
-  let attempt = await sendOpenAiRequest(Boolean(params.expectJson));
+  const extractReplyFromBody = (parsedBody: unknown): string => {
+    const primary = extractOpenAiMessageText(parsedBody).trim();
+    if (primary) return primary;
+    if (parsedBody && typeof parsedBody === 'object') {
+      const root = parsedBody as {
+        choices?: Array<{message?: {reasoning_content?: unknown; reasoning?: unknown}}>;
+        output_text?: unknown;
+      };
+      if (typeof root.output_text === 'string' && root.output_text.trim()) {
+        return root.output_text.trim();
+      }
+      const firstChoice = root.choices?.[0];
+      const rc = firstChoice?.message?.reasoning_content ?? firstChoice?.message?.reasoning;
+      if (typeof rc === 'string' && rc.trim()) {
+        if (params.allowReasoningFallback) {
+          return rc.trim();
+        }
+        if (params.expectJson) {
+          const maybeJson = extractJsonText(rc);
+          try {
+            JSON.parse(maybeJson);
+            return maybeJson;
+          } catch {
+            // Ignore non-JSON reasoning text
+          }
+        }
+      }
+    }
+    return '';
+  };
+
+  let usedResponseFormat = Boolean(params.expectJson);
+  let attempt = await sendOpenAiRequest(usedResponseFormat);
   if (
     !attempt.ok &&
-    params.expectJson &&
-    attempt.status === 400 &&
-    /response_format|json_object/i.test(attempt.respText)
+    usedResponseFormat &&
+    (attempt.status === 400 || attempt.status === 422)
   ) {
-    // Retry once without response_format for older Ollama / OpenAI-compatible relays
+    // Retry once without response_format for relays/models that reject json_object
+    usedResponseFormat = false;
     attempt = await sendOpenAiRequest(false);
   }
 
@@ -497,12 +530,18 @@ async function callConfiguredLlm(
     throw new ConfigHttpError(502, 'INVALID_LLM_PAYLOAD', 'LLM endpoint returned non-JSON response.');
   }
 
-  let outText = extractOpenAiMessageText(parsedBody).trim();
-  if (!outText && params.allowReasoningFallback && parsedBody && typeof parsedBody === 'object') {
-    const firstChoice = (parsedBody as {choices?: Array<{message?: {reasoning_content?: unknown; reasoning?: unknown}}>}).choices?.[0];
-    const rc = firstChoice?.message?.reasoning_content ?? firstChoice?.message?.reasoning;
-    if (typeof rc === 'string' && rc.trim()) {
-      outText = rc.trim();
+  let outText = extractReplyFromBody(parsedBody);
+  if (!outText) {
+    // DeepSeek and several OpenAI-compatible models occasionally return HTTP 200 with empty content
+    // under response_format: { type: 'json_object' } (or transiently). Retry once without response_format.
+    const retryAttempt = await sendOpenAiRequest(false);
+    if (retryAttempt.ok) {
+      try {
+        const retryBody: unknown = JSON.parse(retryAttempt.respText);
+        outText = extractReplyFromBody(retryBody);
+      } catch {
+        // Keep empty and throw below
+      }
     }
   }
   if (!outText) {
