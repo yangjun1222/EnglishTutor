@@ -572,6 +572,207 @@ async function callConfiguredLlm(
   };
 }
 
+
+function splitTextForLocalTts(rawText: string, maxChars = 280): string[] {
+  const normalized = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 4000);
+  if (!normalized) return [];
+  if (normalized.length <= maxChars) return [normalized];
+
+  const rawSentences = normalized
+    .split(/(?<=[.!?。！？;；])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const pieces: string[] = [];
+  for (const sentence of rawSentences) {
+    if (sentence.length <= maxChars) {
+      pieces.push(sentence);
+      continue;
+    }
+    const subClauses = sentence
+      .split(/(?<=[,，:：—–])\s+/)
+      .map((c) => c.trim())
+      .filter(Boolean);
+    for (const clause of subClauses) {
+      if (clause.length <= maxChars) {
+        pieces.push(clause);
+      } else {
+        const words = clause.split(/\s+/);
+        let cur = '';
+        for (const w of words) {
+          if (!cur) {
+            cur = w;
+          } else if (cur.length + 1 + w.length <= maxChars) {
+            cur = `${cur} ${w}`;
+          } else {
+            pieces.push(cur);
+            cur = w;
+          }
+        }
+        if (cur) pieces.push(cur);
+      }
+    }
+  }
+
+  const chunks: string[] = [];
+  let current = '';
+  for (const p of pieces) {
+    if (!current) {
+      current = p;
+    } else if (current.length + 1 + p.length <= maxChars) {
+      current = `${current} ${p}`;
+    } else {
+      chunks.push(current);
+      current = p;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.length > 0 ? chunks : [normalized.slice(0, maxChars)];
+}
+
+function parseWavPcmChunk(bytes: Uint8Array): {
+  audioFormat: number;
+  numChannels: number;
+  sampleRate: number;
+  bitsPerSample: number;
+  pcmData: Uint8Array;
+} | null {
+  if (bytes.byteLength < 44) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0, false) !== 0x52494646 || view.getUint32(8, false) !== 0x57415645) {
+    return null;
+  }
+  let audioFormat = 1;
+  let numChannels = 1;
+  let sampleRate = 24000;
+  let bitsPerSample = 16;
+  let foundFmt = false;
+  let dataOffset = -1;
+  let dataSize = 0;
+
+  let offset = 12;
+  while (offset + 8 <= bytes.byteLength) {
+    const chunkId = view.getUint32(offset, false);
+    const chunkSize = view.getUint32(offset + 4, true);
+    const bodyOffset = offset + 8;
+    if (chunkId === 0x666d7420 && bodyOffset + 16 <= bytes.byteLength) {
+      audioFormat = view.getUint16(bodyOffset, true);
+      numChannels = view.getUint16(bodyOffset + 2, true);
+      sampleRate = view.getUint32(bodyOffset + 4, true);
+      bitsPerSample = view.getUint16(bodyOffset + 14, true);
+      foundFmt = true;
+    } else if (chunkId === 0x64617461) {
+      dataOffset = bodyOffset;
+      const available = bytes.byteLength - bodyOffset;
+      dataSize = chunkSize > 0 && chunkSize <= available ? chunkSize : available;
+      break;
+    }
+    const step = chunkSize + (chunkSize % 2);
+    if (step <= 0) break;
+    offset = bodyOffset + step;
+  }
+
+  if (!foundFmt || dataOffset < 0 || dataSize <= 0) return null;
+  return {
+    audioFormat,
+    numChannels,
+    sampleRate,
+    bitsPerSample,
+    pcmData: bytes.subarray(dataOffset, dataOffset + dataSize),
+  };
+}
+
+function concatLocalTtsAudioChunks(chunks: Uint8Array[], mimeType: string): Uint8Array {
+  if (chunks.length === 0) return new Uint8Array(0);
+  if (chunks.length === 1) return chunks[0];
+
+  const isWav = mimeType.includes('wav') || parseWavPcmChunk(chunks[0]) !== null;
+  if (isWav) {
+    const parsed = chunks.map(parseWavPcmChunk);
+    const first = parsed[0];
+    if (
+      first &&
+      parsed.every(
+        (p) =>
+          p !== null &&
+          p.audioFormat === first.audioFormat &&
+          p.numChannels === first.numChannels &&
+          p.sampleRate === first.sampleRate &&
+          p.bitsPerSample === first.bitsPerSample
+      )
+    ) {
+      const bytesPerSample = Math.max(1, Math.floor(first.bitsPerSample / 8));
+      const blockAlign = first.numChannels * bytesPerSample;
+      const pauseFrames = Math.round(first.sampleRate * 0.12);
+      const pauseBytesLen = pauseFrames * blockAlign;
+
+      let totalDataBytes = 0;
+      for (let i = 0; i < parsed.length; i++) {
+        totalDataBytes += parsed[i]!.pcmData.byteLength;
+        if (i < parsed.length - 1) totalDataBytes += pauseBytesLen;
+      }
+
+      const out = new Uint8Array(44 + totalDataBytes);
+      const view = new DataView(out.buffer);
+      const byteRate = first.sampleRate * blockAlign;
+
+      view.setUint32(0, 0x52494646, false); // "RIFF"
+      view.setUint32(4, 36 + totalDataBytes, true);
+      view.setUint32(8, 0x57415645, false); // "WAVE"
+      view.setUint32(12, 0x666d7420, false); // "fmt "
+      view.setUint32(16, 16, true);
+      view.setUint16(20, first.audioFormat, true);
+      view.setUint16(22, first.numChannels, true);
+      view.setUint32(24, first.sampleRate, true);
+      view.setUint32(28, byteRate, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, first.bitsPerSample, true);
+      view.setUint32(36, 0x64617461, false); // "data"
+      view.setUint32(40, totalDataBytes, true);
+
+      let cursor = 44;
+      for (let i = 0; i < parsed.length; i++) {
+        const pcm = parsed[i]!.pcmData;
+        out.set(pcm, cursor);
+        cursor += pcm.byteLength;
+        if (i < parsed.length - 1) {
+          cursor += pauseBytesLen; // Already zero-initialized silence
+        }
+      }
+      return out;
+    }
+  }
+
+  // MP3 / fallback binary concatenation (strip ID3v2 header on chunks after the first)
+  const stripped = chunks.map((chunk, idx) => {
+    if (
+      idx > 0 &&
+      chunk.byteLength >= 10 &&
+      chunk[0] === 0x49 &&
+      chunk[1] === 0x44 &&
+      chunk[2] === 0x33
+    ) {
+      const id3Size =
+        ((chunk[6] & 0x7f) << 21) |
+        ((chunk[7] & 0x7f) << 14) |
+        ((chunk[8] & 0x7f) << 7) |
+        (chunk[9] & 0x7f);
+      const skip = 10 + id3Size;
+      if (skip < chunk.byteLength) return chunk.subarray(skip);
+    }
+    return chunk;
+  });
+
+  const totalLen = stripped.reduce((sum, b) => sum + b.byteLength, 0);
+  const combined = new Uint8Array(totalLen);
+  let pos = 0;
+  for (const part of stripped) {
+    combined.set(part, pos);
+    pos += part.byteLength;
+  }
+  return combined;
+}
+
 function trimMarkdownSmartly(raw: string, maxChars = 32000): string {
   if (raw.length <= maxChars) return raw;
   const headSize = Math.floor(maxChars * 0.62);
@@ -761,84 +962,89 @@ async function startServer() {
         speechPath || '/v1/audio/speech',
         'Local TTS'
       );
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000);
+      const chunks = splitTextForLocalTts(cleanText, 280);
+      const audioParts: Uint8Array[] = [];
+      let resolvedMimeType = responseFormat === 'mp3' ? 'audio/mpeg' : 'audio/wav';
 
-      try {
-        const upstream = await fetch(targetUrl, {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            model: String(model || 'kokoro').trim(),
-            input: cleanText.slice(0, 2200),
-            voice: String(voice || 'af_heart').trim(),
-            response_format: responseFormat === 'mp3' ? 'mp3' : 'wav',
-            speed: typeof speed === 'number' && Number.isFinite(speed) ? speed : 1.0,
-          }),
-          signal: controller.signal,
-        });
-
-        if (!upstream.ok) {
-          const errBody = await upstream.text().catch(() => '');
-          res.status(502).json({
-            error: `Local TTS returned HTTP ${upstream.status}${errBody ? `: ${errBody.slice(0, 180)}` : ''}`,
-            targetUrl,
+      for (const chunkText of chunks) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 45000);
+        try {
+          const upstream = await fetch(targetUrl, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+              model: String(model || 'kokoro').trim(),
+              input: chunkText,
+              voice: String(voice || 'af_heart').trim(),
+              response_format: responseFormat === 'mp3' ? 'mp3' : 'wav',
+              speed: typeof speed === 'number' && Number.isFinite(speed) ? speed : 1.0,
+            }),
+            signal: controller.signal,
           });
-          return;
-        }
 
-        const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
-        if (contentType.includes('application/json')) {
-          const jsonPayload = (await upstream.json()) as {
-            audioBase64?: string;
-            mimeType?: string;
-            error?: string;
-          };
-          if (!jsonPayload.audioBase64) {
+          if (!upstream.ok) {
+            const errBody = await upstream.text().catch(() => '');
             res.status(502).json({
-              error: jsonPayload.error || 'Local TTS JSON response did not include audioBase64.',
+              error: `Local TTS returned HTTP ${upstream.status}${errBody ? `: ${errBody.slice(0, 180)}` : ''}`,
               targetUrl,
             });
             return;
           }
-          res.json({
-            audioBase64: jsonPayload.audioBase64,
-            mimeType: jsonPayload.mimeType || 'audio/wav',
-            latencyMs: Date.now() - startedAt,
-            targetUrl,
-          });
-          return;
+
+          const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+          if (contentType.includes('application/json')) {
+            const jsonPayload = (await upstream.json()) as {
+              audioBase64?: string;
+              audio?: string;
+              mimeType?: string;
+              error?: string;
+            };
+            const b64 = jsonPayload.audioBase64 || jsonPayload.audio;
+            if (!b64) {
+              res.status(502).json({
+                error: jsonPayload.error || 'Local TTS JSON response did not include audioBase64.',
+                targetUrl,
+              });
+              return;
+            }
+            if (jsonPayload.mimeType) resolvedMimeType = jsonPayload.mimeType;
+            audioParts.push(new Uint8Array(Buffer.from(b64, 'base64')));
+          } else {
+            const arrayBuf = await upstream.arrayBuffer();
+            if (!arrayBuf || arrayBuf.byteLength < 64) {
+              res.status(502).json({
+                error: 'Local TTS returned empty audio bytes.',
+                targetUrl,
+              });
+              return;
+            }
+            if (responseFormat === 'mp3' || contentType.includes('mpeg')) {
+              resolvedMimeType = 'audio/mpeg';
+            } else {
+              resolvedMimeType = 'audio/wav';
+            }
+            audioParts.push(new Uint8Array(arrayBuf));
+          }
+        } finally {
+          clearTimeout(timeout);
         }
-
-        const arrayBuf = await upstream.arrayBuffer();
-        if (!arrayBuf || arrayBuf.byteLength < 64) {
-          res.status(502).json({
-            error: 'Local TTS returned empty audio bytes.',
-            targetUrl,
-          });
-          return;
-        }
-
-        const base64Audio = Buffer.from(arrayBuf).toString('base64');
-        const mimeType =
-          responseFormat === 'mp3' || contentType.includes('mpeg')
-            ? 'audio/mpeg'
-            : 'audio/wav';
-
-        res.json({
-          audioBase64: base64Audio,
-          mimeType,
-          latencyMs: Date.now() - startedAt,
-          targetUrl,
-        });
-      } finally {
-        clearTimeout(timeout);
       }
+
+      const combinedBytes = concatLocalTtsAudioChunks(audioParts, resolvedMimeType);
+      const base64Audio = Buffer.from(combinedBytes).toString('base64');
+
+      res.json({
+        audioBase64: base64Audio,
+        mimeType: resolvedMimeType,
+        latencyMs: Date.now() - startedAt,
+        targetUrl,
+      });
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.name === 'AbortError'
-            ? 'Local TTS request timed out after 15s.'
+            ? 'Local TTS request timed out after 45s.'
             : err.message
           : 'Failed to reach Local TTS service.';
       res.status(502).json({error: msg});
