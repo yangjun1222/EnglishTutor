@@ -1,0 +1,10 @@
+{
+  "name": "Remix Real-Time Digital Human English Tutor",
+  "description": "A voice and phonetics studio combining a Google Flow viseme prompt workbench with a deterministic 30 FPS local HTML5 Canvas English tutor.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
