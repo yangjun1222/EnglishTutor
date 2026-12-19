@@ -1,5 +1,6 @@
 import {
   BrowserTtsConfig,
+  BrowserTtsSyncCalibration,
   LlmModelConfig,
   LocalTtsConfig,
   TtsVoiceMode,
@@ -19,11 +20,19 @@ export const DEFAULT_LLM_CONFIG: LlmModelConfig = {
   temperature: 0.6,
 };
 
+export const DEFAULT_BROWSER_TTS_SYNC_CALIBRATION: BrowserTtsSyncCalibration = {
+  startDelayMs: 0,
+  tempoScale: 1.0,
+  boundarySupported: false,
+  method: 'none',
+};
+
 export const DEFAULT_BROWSER_TTS_CONFIG: BrowserTtsConfig = {
   voiceUriTutorA: '',
   voiceUriTutorB: '',
   pitch: 1.0,
   volume: 1.0,
+  syncCalibration: DEFAULT_BROWSER_TTS_SYNC_CALIBRATION,
 };
 
 export const DEFAULT_LOCAL_TTS_CONFIG: LocalTtsConfig = {
@@ -107,6 +116,45 @@ export function loadSavedBrowserTtsConfig(): BrowserTtsConfig {
         typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
           ? Math.max(0, Math.min(1, parsed.volume))
           : DEFAULT_BROWSER_TTS_CONFIG.volume,
+      syncCalibration: (() => {
+        const rawCal = parsed.syncCalibration;
+        if (!rawCal || typeof rawCal !== 'object') {
+          return DEFAULT_BROWSER_TTS_SYNC_CALIBRATION;
+        }
+        const startDelayMs =
+          typeof rawCal.startDelayMs === 'number' && Number.isFinite(rawCal.startDelayMs)
+            ? Math.round(Math.max(-400, Math.min(1500, rawCal.startDelayMs)))
+            : DEFAULT_BROWSER_TTS_SYNC_CALIBRATION.startDelayMs;
+        const tempoScale =
+          typeof rawCal.tempoScale === 'number' && Number.isFinite(rawCal.tempoScale)
+            ? Math.round(Math.max(0.45, Math.min(1.5, rawCal.tempoScale)) * 100) / 100
+            : DEFAULT_BROWSER_TTS_SYNC_CALIBRATION.tempoScale;
+        const method =
+          rawCal.method === 'mic' ||
+          rawCal.method === 'system-audio' ||
+          rawCal.method === 'manual' ||
+          rawCal.method === 'none'
+            ? rawCal.method
+            : 'none';
+        return {
+          startDelayMs,
+          tempoScale,
+          boundarySupported: Boolean(rawCal.boundarySupported),
+          method,
+          measuredSpeechMs:
+            typeof rawCal.measuredSpeechMs === 'number' && Number.isFinite(rawCal.measuredSpeechMs)
+              ? Math.round(rawCal.measuredSpeechMs)
+              : undefined,
+          calibratedAt:
+            typeof rawCal.calibratedAt === 'number' && Number.isFinite(rawCal.calibratedAt)
+              ? rawCal.calibratedAt
+              : undefined,
+          calibratedVoiceName:
+            typeof rawCal.calibratedVoiceName === 'string' && rawCal.calibratedVoiceName.trim()
+              ? rawCal.calibratedVoiceName.trim()
+              : undefined,
+        };
+      })(),
     };
   } catch {
     return DEFAULT_BROWSER_TTS_CONFIG;

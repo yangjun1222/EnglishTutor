@@ -7,8 +7,12 @@ import {
   ChevronUp,
   Eye,
   EyeOff,
+  Activity,
   Loader2,
+  Mic,
+  MonitorSpeaker,
   RefreshCw,
+  RotateCcw,
   Server,
   Volume2,
   X,
@@ -24,6 +28,7 @@ import {
 } from '../types/tutor';
 import {
   DEFAULT_BROWSER_TTS_CONFIG,
+  DEFAULT_BROWSER_TTS_SYNC_CALIBRATION,
   DEFAULT_LLM_CONFIG,
   DEFAULT_LOCAL_TTS_CONFIG,
   isBrowserTtsSupported,
@@ -31,6 +36,11 @@ import {
   joinApiEndpointUrl,
 } from '../storage/modelConfigStorage';
 import {pickBrowserVoiceForTutor} from '../engine/audioClock';
+import {
+  BrowserTtsCalibrationCaptureMethod,
+  BrowserTtsCalibrationProgress,
+  runBrowserTtsSyncCalibration,
+} from '../engine/browserTtsCalibrator';
 import {useLanguage} from '../i18n/LanguageContext';
 
 export type ModelDrawerSection = 'llm' | 'browser' | 'local';
@@ -99,6 +109,57 @@ export function ModelConfigDrawer({
   const [showLlmKey, setShowLlmKey] = useState(false);
   const [showLocalTtsContract, setShowLocalTtsContract] = useState(false);
   const [browserVoices, setBrowserVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [calMethod, setCalMethod] = useState<BrowserTtsCalibrationCaptureMethod>('mic');
+  const [isCalibrating, setIsCalibrating] = useState(false);
+  const [calProgress, setCalProgress] = useState<BrowserTtsCalibrationProgress | null>(null);
+  const [calError, setCalError] = useState<string | null>(null);
+  const calAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      calAbortRef.current?.abort();
+      calAbortRef.current = null;
+    };
+  }, []);
+
+  const handleRunBrowserSyncCalibration = async () => {
+    if (isCalibrating) {
+      calAbortRef.current?.abort();
+      calAbortRef.current = null;
+      setIsCalibrating(false);
+      setCalProgress(null);
+      return;
+    }
+    setCalError(null);
+    setIsCalibrating(true);
+    const controller = new AbortController();
+    calAbortRef.current = controller;
+    try {
+      const result = await runBrowserTtsSyncCalibration({
+        method: calMethod,
+        tutorId: activeTutorId,
+        browserTtsConfig,
+        signal: controller.signal,
+        onProgress: (p) => setCalProgress(p),
+      });
+      onUpdateBrowserTtsConfig({syncCalibration: result});
+      setCalProgress(null);
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setCalError(
+          err instanceof Error
+            ? err.message
+            : bi('Calibration failed. Please try again.', '校准失败，请重试。')
+        );
+      }
+      setCalProgress(null);
+    } finally {
+      if (calAbortRef.current === controller) {
+        calAbortRef.current = null;
+      }
+      setIsCalibrating(false);
+    }
+  };
 
   const llmRef = useRef<HTMLDivElement | null>(null);
   const browserRef = useRef<HTMLDivElement | null>(null);
@@ -588,10 +649,18 @@ export function ModelConfigDrawer({
                 <div className="space-y-3 text-[11px] pt-1 border-t border-[#1B2536]">
                   <p className="text-[11px] text-[#98A8BF] leading-relaxed">
                     {bi(
-                      'Uses your browser’s built-in Web Speech API (zero setup, zero API key, works offline). You can keep Auto voice matching or pick specific system voices for Claire and David.',
-                      '直接调用浏览器内置语音合成（Web Speech API），零配置、免 API Key、离线可用；支持自动匹配英文男女声或手动指定系统音色。'
+                      'Uses your browser’s built-in Web Speech API (zero setup, zero API key). You can keep Auto voice matching or pick specific system voices for Claire and David.',
+                      '直接调用浏览器内置语音合成（Web Speech API），零配置、免 API Key；支持自动匹配英文男女声或手动指定系统音色。'
                     )}
                   </p>
+
+                  {/* Browser recommendation & latency notice */}
+                  <div className="px-2.5 py-2 rounded-lg bg-[#0EA5E9]/10 border border-[#0EA5E9]/30 text-[10px] text-[#BAE6FD] leading-relaxed">
+                    {bi(
+                      'Tip: Browser TTS startup latency and speaking pace depend on each browser’s speech engine. Microsoft Edge is strongly recommended for the best built-in neural English voices — run Sync Calibration below after picking your voice.',
+                      '提示：浏览器 TTS 的起播延时与实际语速取决于具体浏览器的语音实现方式。本应用推荐使用微软 Edge 浏览器，其内置英语神经音色效果最好；选定音色后建议执行下方「同步校准」。'
+                    )}
+                  </div>
 
                   {/* Detected voices bar */}
                   <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#0B0F17] border border-[#1B2536] text-[10px]">
@@ -718,6 +787,209 @@ export function ModelConfigDrawer({
                         className="w-full accent-[#0EA5E9]"
                       />
                     </label>
+                  </div>
+
+                  {/* Browser TTS Lip-Sync Calibration */}
+                  <div className="rounded-lg bg-[#0B0F17] border border-[#233045] p-2.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#E8EEF7]">
+                        <Activity className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+                        <span>{bi('Browser TTS Sync Calibration', '浏览器 TTS 同步校准')}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCalError(null);
+                          onUpdateBrowserTtsConfig({
+                            syncCalibration: DEFAULT_BROWSER_TTS_SYNC_CALIBRATION,
+                          });
+                        }}
+                        disabled={isCalibrating}
+                        className="inline-flex items-center gap-1 text-[10px] text-[#98A8BF] hover:text-[#E8EEF7] disabled:opacity-45"
+                        title={bi('Reset sync calibration', '重置校准参数')}
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        {bi('Reset', '重置')}
+                      </button>
+                    </div>
+
+                    <p className="text-[10px] text-[#98A8BF] leading-relaxed">
+                      {bi(
+                        'Plays a known English phrase via browser TTS and measures real acoustic onset delay & speaking pace through your mic or system audio interface, then saves the parameters locally.',
+                        '通过浏览器 TTS 播放一段预知英文语音，利用麦克风接口或系统音频接口实测起播延时与真实语速倍率，自动保存到本地浏览器存储以精准同步口型。'
+                      )}
+                    </p>
+
+                    {/* Capture interface toggle */}
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isCalibrating}
+                        onClick={() => setCalMethod('mic')}
+                        className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md border text-[10px] font-medium transition-colors ${
+                          calMethod === 'mic'
+                            ? 'bg-[#0EA5E9]/20 border-[#0EA5E9]/60 text-[#38BDF8]'
+                            : 'bg-[#131A26] border-[#1B2536] text-[#98A8BF] hover:text-[#E8EEF7]'
+                        }`}
+                      >
+                        <Mic className="w-3 h-3 shrink-0" />
+                        <span>{bi('Microphone', '麦克风接口')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isCalibrating}
+                        onClick={() => setCalMethod('system-audio')}
+                        className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md border text-[10px] font-medium transition-colors ${
+                          calMethod === 'system-audio'
+                            ? 'bg-[#0EA5E9]/20 border-[#0EA5E9]/60 text-[#38BDF8]'
+                            : 'bg-[#131A26] border-[#1B2536] text-[#98A8BF] hover:text-[#E8EEF7]'
+                        }`}
+                      >
+                        <MonitorSpeaker className="w-3 h-3 shrink-0" />
+                        <span>{bi('System Audio', '系统音频接口')}</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleRunBrowserSyncCalibration()}
+                      disabled={!browserTtsReady}
+                      className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md border text-[11px] font-semibold transition-colors disabled:opacity-45 ${
+                        isCalibrating
+                          ? 'bg-[#EF4444]/15 hover:bg-[#EF4444]/25 border-[#EF4444]/50 text-[#FCA5A5]'
+                          : 'bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/45 text-[#34D399]'
+                      }`}
+                    >
+                      {isCalibrating ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Activity className="w-3.5 h-3.5" />
+                      )}
+                      {isCalibrating
+                        ? bi('Calibrating... (Click to Cancel)', '正在测量延时与语速...（点击取消）')
+                        : bi('Run Sync Calibration', '开始同步校准')}
+                    </button>
+
+                    {calProgress && (
+                      <div className="space-y-1.5 px-2 py-1.5 rounded bg-[#131A26] border border-[#1B2536]">
+                        <div className="text-[10px] text-[#7DD3FC]">
+                          {bi(calProgress.messageEn, calProgress.messageZh)}
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-[#0B0F17] overflow-hidden">
+                          <div
+                            className="h-full bg-[#34D399] transition-[width] duration-75"
+                            style={{width: `${Math.max(4, Math.round(calProgress.level * 100))}%`}}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {calError && (
+                      <div className="px-2 py-1.5 rounded bg-[#EF4444]/10 border border-[#EF4444]/35 text-[10px] text-[#FCA5A5] leading-relaxed">
+                        {calError}
+                      </div>
+                    )}
+
+                    {/* Saved calibration summary */}
+                    <div className="px-2 py-1.5 rounded bg-[#131A26] border border-[#1B2536] text-[10px] text-[#98A8BF] space-y-0.5">
+                      <div className="flex items-center justify-between">
+                        <span>{bi('Calibration Status:', '当前校准状态：')}</span>
+                        <span
+                          className={`font-mono ${
+                            browserTtsConfig.syncCalibration.method !== 'none'
+                              ? 'text-[#34D399]'
+                              : 'text-[#6C7C94]'
+                          }`}
+                        >
+                          {browserTtsConfig.syncCalibration.method === 'mic'
+                            ? bi('Calibrated (Mic)', '已校准（麦克风）')
+                            : browserTtsConfig.syncCalibration.method === 'system-audio'
+                              ? bi('Calibrated (System)', '已校准（系统音频）')
+                              : browserTtsConfig.syncCalibration.method === 'manual'
+                                ? bi('Manual', '手动微调')
+                                : bi('Not calibrated', '未校准（默认）')}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between font-mono text-[#CBD5E1]">
+                        <span>
+                          {bi('Delay', '起播延时')}:{' '}
+                          {browserTtsConfig.syncCalibration.startDelayMs >= 0 ? '+' : ''}
+                          {browserTtsConfig.syncCalibration.startDelayMs} ms
+                        </span>
+                        <span>
+                          {bi('Tempo', '口型倍率')}:{' '}
+                          {browserTtsConfig.syncCalibration.tempoScale.toFixed(2)}x
+                        </span>
+                      </div>
+                      {browserTtsConfig.syncCalibration.calibratedVoiceName && (
+                        <div className="text-[9px] text-[#6C7C94] truncate">
+                          {bi('Voice', '已校准音色')}: {browserTtsConfig.syncCalibration.calibratedVoiceName}
+                          {browserTtsConfig.syncCalibration.measuredSpeechMs
+                            ? ` · ${(browserTtsConfig.syncCalibration.measuredSpeechMs / 1000).toFixed(2)}s`
+                            : ''}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Manual fine-tune sliders (auto-saved to localStorage) */}
+                    <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                      <label className="space-y-1 block">
+                        <div className="flex items-center justify-between text-[10px] text-[#98A8BF]">
+                          <span>{bi('Onset Delay', '起播延时补偿')}</span>
+                          <span className="font-mono text-[#E8EEF7]">
+                            {browserTtsConfig.syncCalibration.startDelayMs}ms
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={-300}
+                          max={1200}
+                          step={20}
+                          value={browserTtsConfig.syncCalibration.startDelayMs}
+                          onChange={(e) =>
+                            onUpdateBrowserTtsConfig({
+                              syncCalibration: {
+                                ...browserTtsConfig.syncCalibration,
+                                startDelayMs: Number(e.target.value),
+                                method:
+                                  browserTtsConfig.syncCalibration.method === 'none'
+                                    ? 'manual'
+                                    : browserTtsConfig.syncCalibration.method,
+                              },
+                            })
+                          }
+                          className="w-full accent-[#10B981]"
+                        />
+                      </label>
+                      <label className="space-y-1 block">
+                        <div className="flex items-center justify-between text-[10px] text-[#98A8BF]">
+                          <span>{bi('Lip Tempo', '口型语速倍率')}</span>
+                          <span className="font-mono text-[#E8EEF7]">
+                            {browserTtsConfig.syncCalibration.tempoScale.toFixed(2)}x
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={1.4}
+                          step={0.02}
+                          value={browserTtsConfig.syncCalibration.tempoScale}
+                          onChange={(e) =>
+                            onUpdateBrowserTtsConfig({
+                              syncCalibration: {
+                                ...browserTtsConfig.syncCalibration,
+                                tempoScale: Number(e.target.value),
+                                method:
+                                  browserTtsConfig.syncCalibration.method === 'none'
+                                    ? 'manual'
+                                    : browserTtsConfig.syncCalibration.method,
+                              },
+                            })
+                          }
+                          className="w-full accent-[#10B981]"
+                        />
+                      </label>
+                    </div>
                   </div>
 
                   {/* Test Browser TTS */}

@@ -252,6 +252,23 @@ export interface LlmModelConfig {
   temperature: number;
 }
 
+export interface BrowserTtsSyncCalibration {
+  /** Acoustic onset delay (ms) between SpeechSynthesis start and audible output; positive delays mouth start */
+  startDelayMs: number;
+  /** Tempo scale = expectedTimelineMs / measuredSpeechDurationMs (e.g. 0.80 slows mouth to match slower voice) */
+  tempoScale: number;
+  /** Whether the calibrated voice emitted SpeechSynthesis onboundary word events */
+  boundarySupported: boolean;
+  /** How this calibration was obtained */
+  method: 'none' | 'mic' | 'system-audio' | 'manual';
+  /** Measured acoustic speech duration (ms) of calibration phrase */
+  measuredSpeechMs?: number;
+  /** Timestamp (ms) when calibration was saved */
+  calibratedAt?: number;
+  /** Voice name that was calibrated */
+  calibratedVoiceName?: string;
+}
+
 export interface BrowserTtsConfig {
   /** Selected SpeechSynthesisVoice.voiceURI for Tutor A (empty = auto-pick best English female voice) */
   voiceUriTutorA: string;
@@ -261,6 +278,8 @@ export interface BrowserTtsConfig {
   pitch: number;
   /** Volume level (0..1, default 1.0) */
   volume: number;
+  /** Persisted acoustic lip-sync calibration for Browser Built-in TTS */
+  syncCalibration: BrowserTtsSyncCalibration;
 }
 
 export type LocalTtsRoutingMode = 'auto' | 'direct' | 'proxy';

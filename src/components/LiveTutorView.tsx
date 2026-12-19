@@ -1254,6 +1254,8 @@ export function LiveTutorView({
           browserVoiceUri: preferredVoiceUri,
           browserPitch: browserCfg.pitch,
           browserVolume: browserCfg.volume,
+          browserStartDelayMs: browserCfg.syncCalibration?.startDelayMs ?? 0,
+          browserTempoScale: browserCfg.syncCalibration?.tempoScale ?? 1.0,
           onStart: () => {
             if (reqId === speakRequestSeqRef.current) {
               setIsSpeaking(true);
@@ -1660,6 +1662,8 @@ export function LiveTutorView({
         browserVoiceUri: preferredVoiceUri,
         browserPitch: cfg.pitch,
         browserVolume: cfg.volume,
+        browserStartDelayMs: cfg.syncCalibration?.startDelayMs ?? 0,
+        browserTempoScale: cfg.syncCalibration?.tempoScale ?? 1.0,
         onStart: () => {
           if (reqId === speakRequestSeqRef.current) setIsSpeaking(true);
         },

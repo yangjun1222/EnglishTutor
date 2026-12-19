@@ -17,6 +17,8 @@ export interface PlaybackStartOptions {
   browserVoiceUri?: string;
   browserPitch?: number;
   browserVolume?: number;
+  browserStartDelayMs?: number;
+  browserTempoScale?: number;
   onStart?: (info: {source: AudioSourceKind; durationMs: number}) => void;
   onEnd?: () => void;
   onError?: (msg: string) => void;
@@ -307,6 +309,8 @@ export class AudioMasterClock {
   private activeUtterance: SpeechSynthesisUtterance | null = null;
   private speechAnchorClockMs = 0;
   private speechAnchorPerfMs = 0;
+  private speechStartDelayMs = 0;
+  private speechTempoScale = 1.0;
   private speechKeepAliveTimer: number | null = null;
   private speechWordCharOffsets: Array<{charStart: number; charEnd: number; startMs: number}> = [];
 
@@ -385,6 +389,15 @@ export class AudioMasterClock {
       }
     }
 
+    if (
+      this.source === 'browser-tts' &&
+      this.speechAnchorClockMs === 0 &&
+      performance.now() < this.speechAnchorPerfMs
+    ) {
+      // Waiting for calibrated acoustic onset delay: keep mouth closed until sound emerges
+      return false;
+    }
+
     return this.playing;
   }
 
@@ -402,7 +415,8 @@ export class AudioMasterClock {
       const nowPerf = performance.now();
       this.speechAnchorClockMs = Math.min(
         this.durationMs || Number.MAX_SAFE_INTEGER,
-        this.speechAnchorClockMs + Math.max(0, nowPerf - this.speechAnchorPerfMs) * prevRate
+        this.speechAnchorClockMs +
+          Math.max(0, nowPerf - this.speechAnchorPerfMs) * prevRate * this.speechTempoScale
       );
       this.speechAnchorPerfMs = nowPerf;
     }
@@ -470,7 +484,11 @@ export class AudioMasterClock {
     }
 
     if (this.source === 'browser-tts') {
-      const elapsedMs = Math.max(0, performance.now() - this.speechAnchorPerfMs) * this.playbackRate;
+      const rawDeltaMs = performance.now() - this.speechAnchorPerfMs;
+      if (rawDeltaMs <= 0 && this.speechAnchorClockMs === 0) {
+        return 0;
+      }
+      const elapsedMs = Math.max(0, rawDeltaMs) * this.playbackRate * this.speechTempoScale;
       const clockMs = this.speechAnchorClockMs + elapsedMs;
       return Math.min(this.durationMs || Number.MAX_SAFE_INTEGER, Math.max(0, clockMs));
     }
@@ -896,13 +914,22 @@ export class AudioMasterClock {
       let started = false;
       let settled = false;
 
+      this.speechStartDelayMs =
+        typeof opts.browserStartDelayMs === 'number' && Number.isFinite(opts.browserStartDelayMs)
+          ? Math.max(-400, Math.min(1500, opts.browserStartDelayMs))
+          : 0;
+      this.speechTempoScale =
+        typeof opts.browserTempoScale === 'number' && Number.isFinite(opts.browserTempoScale)
+          ? Math.max(0.45, Math.min(1.5, opts.browserTempoScale))
+          : 1.0;
+
       const markStarted = () => {
         if (started || seq !== this.playSeq) return;
         started = true;
         this.source = 'browser-tts';
         this.playing = true;
         this.speechAnchorClockMs = 0;
-        this.speechAnchorPerfMs = performance.now();
+        this.speechAnchorPerfMs = performance.now() + this.speechStartDelayMs;
 
         // Chromium workaround: keep long utterances alive past ~15s
         this.clearSpeechKeepAlive();
@@ -938,8 +965,9 @@ export class AudioMasterClock {
         if (typeof charIdx !== 'number' || charIdx < 0) return;
         for (const entry of this.speechWordCharOffsets) {
           if (charIdx >= entry.charStart && charIdx <= entry.charEnd + 1) {
+            const boundaryOffsetMs = Math.max(0, Math.min(180, this.speechStartDelayMs * 0.35));
             this.speechAnchorClockMs = entry.startMs;
-            this.speechAnchorPerfMs = performance.now();
+            this.speechAnchorPerfMs = performance.now() + boundaryOffsetMs;
             break;
           }
         }
@@ -991,7 +1019,7 @@ export class AudioMasterClock {
           if (synth.speaking || synth.pending) {
             markStarted();
           }
-        }, 140);
+        }, 280);
       } catch (err) {
         if (!settled) {
           settled = true;
