@@ -11,6 +11,7 @@ export type BrowserTtsCalibrationCaptureMethod = 'mic' | 'system-audio';
 export interface BrowserTtsCalibrationProgress {
   phase: 'requesting' | 'noise-floor' | 'speaking' | 'finalizing';
   level: number;
+  elapsedSec?: number;
   messageEn: string;
   messageZh: string;
 }
@@ -54,11 +55,11 @@ export async function runBrowserTtsSyncCalibration(opts: {
     level: 0,
     messageEn:
       opts.method === 'system-audio'
-        ? 'Select a tab or screen and check "Share audio" to measure system output...'
+        ? 'In the popup, switch to "Entire Screen", pick your screen, and turn on "Share system audio"...'
         : 'Waiting for microphone permission to listen to speaker output...',
     messageZh:
       opts.method === 'system-audio'
-        ? '请在弹窗中选择当前标签页或屏幕，并勾选“共享音频”以测量系统输出延时...'
+        ? '请在弹窗中切换至「整个屏幕」→ 选中屏幕 → 打开底部「共享系统音频」开关 → 点击「共享(含音频)」...'
         : '请允许麦克风权限，并确保电脑扬声器已开启以便收音测量...',
   });
 
@@ -101,10 +102,11 @@ export async function runBrowserTtsSyncCalibration(opts: {
       stream = await navigator.mediaDevices.getDisplayMedia({
         audio: true,
         video: true,
-      });
+        systemAudio: 'include',
+      } as DisplayMediaStreamOptions);
       if (stream.getAudioTracks().length === 0) {
         throw new Error(
-          'No system audio track was shared. Please check "Share audio" (共享音频) or switch to Microphone mode.'
+          'No system audio track was shared. Please choose "Entire Screen" and turn on "Share system audio" (整个屏幕 + 共享系统音频), or switch to Microphone mode.'
         );
       }
     } else {
@@ -205,10 +207,13 @@ export async function runBrowserTtsSyncCalibration(opts: {
 
     // Phase 2: Play known calibration phrase and measure acoustic onset & duration
     const synth = window.speechSynthesis;
-    try {
-      synth.cancel();
-    } catch {
-      // Ignore
+    if (synth.speaking || synth.pending) {
+      try {
+        synth.cancel();
+      } catch {
+        // Ignore
+      }
+      await new Promise((r) => window.setTimeout(r, 80));
     }
 
     const expectedTimelineMs = buildVisemeTimeline(
@@ -270,7 +275,7 @@ export async function runBrowserTtsSyncCalibration(opts: {
             reject(
               new Error(
                 opts.method === 'system-audio'
-                  ? '未检测到系统音频信号，请确认弹窗中已勾选“共享音频”且系统未静音，或改用麦克风接口测量。'
+                  ? '未检测到系统音频信号，请在弹窗中选择「整个屏幕」并打开「共享系统音频」（且系统未静音），或改用麦克风接口测量。'
                   : '未检测到清晰的扬声器语音，请调高电脑音量（避免佩戴耳机）后重试，或切换为“系统音频接口”测量。'
               )
             );
@@ -341,6 +346,20 @@ export async function runBrowserTtsSyncCalibration(opts: {
           );
         };
 
+        const primaryAudioTrack = stream?.getAudioTracks()[0];
+        if (primaryAudioTrack) {
+          primaryAudioTrack.addEventListener(
+            'ended',
+            () => {
+              if (!finished) {
+                opts.signal?.removeEventListener('abort', abortHandler);
+                finishMeasurement();
+              }
+            },
+            {once: true}
+          );
+        }
+
         const monitorLoop = (now: number) => {
           if (finished) return;
           if (opts.signal?.aborted) {
@@ -364,27 +383,43 @@ export async function runBrowserTtsSyncCalibration(opts: {
             lastAudioAt = now;
           }
 
+          // Auto-finish if speech has played for >= 2.2s and then stayed silent for >= 1.4s
+          // (protects against Edge/Chrome occasionally failing to fire utterance.onend)
+          if (
+            firstAudioAt !== null &&
+            lastAudioAt !== null &&
+            onEndAt === null &&
+            lastAudioAt - firstAudioAt >= 2200 &&
+            now - lastAudioAt >= 1400
+          ) {
+            opts.signal?.removeEventListener('abort', abortHandler);
+            finishMeasurement();
+            return;
+          }
+
+          const elapsedSec = Math.max(0, (now - speakCalledAt) / 1000);
           opts.onProgress?.({
             phase: onEndAt ? 'finalizing' : 'speaking',
             level: Math.min(1, rms * 8),
+            elapsedSec,
             messageEn:
               firstAudioAt === null
-                ? 'Playing calibration voice & waiting for acoustic onset...'
-                : 'Voice detected — measuring speech timing and lip-sync tempo...',
+                ? `Playing calibration voice (${elapsedSec.toFixed(1)}s / ~6s) — waiting for audio...`
+                : `Voice captured (${elapsedSec.toFixed(1)}s / ~6s) — auto-finishes when speech ends...`,
             messageZh:
               firstAudioAt === null
-                ? '正在播放校准语音，等待捕获首声延时...'
-                : '已捕获语音信号，正在测量完整发音节奏与延时...',
+                ? `正在播放校准语音（${elapsedSec.toFixed(1)}s / 约 6s），等待捕获首声...`
+                : `已捕获语音（${elapsedSec.toFixed(1)}s / 约 6s），播完将自动结束并保存...`,
           });
 
           rafId = requestAnimationFrame(monitorLoop);
         };
 
-        // Safety timeout (18s) in case browser never fires onend
+        // Safety timeout (12s) in case browser never fires onend or audio is muted
         safetyTimer = window.setTimeout(() => {
           opts.signal?.removeEventListener('abort', abortHandler);
           finishMeasurement();
-        }, 18000);
+        }, 12000);
 
         speakCalledAt = performance.now();
         rafId = requestAnimationFrame(monitorLoop);

@@ -815,8 +815,8 @@ export function ModelConfigDrawer({
 
                     <p className="text-[10px] text-[#98A8BF] leading-relaxed">
                       {bi(
-                        'Plays a known English phrase via browser TTS and measures real acoustic onset delay & speaking pace through your mic or system audio interface, then saves the parameters locally.',
-                        '通过浏览器 TTS 播放一段预知英文语音，利用麦克风接口或系统音频接口实测起播延时与真实语速倍率，自动保存到本地浏览器存储以精准同步口型。'
+                        'Plays a ~5–7s English calibration phrase via browser TTS to measure real acoustic onset delay & speaking pace via mic or system audio, then auto-stops and saves locally.',
+                        '通过浏览器 TTS 播放一段约 5–7 秒的预知英文语音，利用麦克风接口或系统音频接口实测起播延时与真实语速倍率；播完后会自动结束并保存到本地浏览器存储，无需手动点击取消。'
                       )}
                     </p>
 
@@ -849,6 +849,15 @@ export function ModelConfigDrawer({
                         <span>{bi('System Audio', '系统音频接口')}</span>
                       </button>
                     </div>
+
+                    {calMethod === 'system-audio' && (
+                      <div className="px-2 py-1.5 rounded bg-[#0EA5E9]/10 border border-[#0EA5E9]/25 text-[10px] text-[#7DD3FC] leading-relaxed">
+                        {bi(
+                          'Popup guide: click "Entire Screen" → select your screen → turn on "Share system audio" (ignore the other two tabs).',
+                          '弹窗指引：直接点「整个屏幕」→ 选中屏幕 → 打开底部「共享系统音频」开关即可（无需理会前两个选项卡）。'
+                        )}
+                      </div>
+                    )}
 
                     <button
                       type="button"
