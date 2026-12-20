@@ -4,16 +4,25 @@ import {
   FRAME_SLOT_IDS,
   FrameSlotId,
   LivingVideoMeta,
+  SiteTutorCatalog,
+  SiteTutorCatalogItem,
+  TUTOR_IDS,
   TutorBundle,
   TutorId,
+  TutorProfileMeta,
 } from '../types/tutor';
-import {createEmptyTutorBundle} from '../data/tutorPresets';
+import {
+  createEmptyTutorBundle,
+  getTutorDisplayMeta,
+  isValidTutorId,
+} from '../data/tutorPresets';
 
 export const DB_NAME = 'digital-human-english-tutor-db';
 const DB_VERSION = 2;
 export const STORE_NAME = 'tutor_bundles';
 export const VIDEO_STORE_NAME = 'tutor_videos';
 export const SITE_TUTOR_BASE_URL = '/tutors';
+export const SITE_CATALOG_URL = '/tutors/catalog.json';
 
 export interface StoredLivingVideoRecord {
   id: TutorId;
@@ -117,6 +126,9 @@ export async function loadSiteDefaultBundle(tutorId: TutorId): Promise<TutorBund
     }
     if (typeof manifest.updatedAt === 'number' && Number.isFinite(manifest.updatedAt)) {
       bundle.updatedAt = manifest.updatedAt;
+    }
+    if (manifest.profile && typeof manifest.profile === 'object') {
+      bundle.profile = {...manifest.profile};
     }
 
     // Resolve Base Portrait image
@@ -663,6 +675,7 @@ export async function exportBundleAsZip(bundle: TutorBundle): Promise<void> {
     frameFiles,
     livingVideo: exportedLivingMeta,
     livingVideoFile,
+    profile: bundle.profile,
   };
 
   zip.file('manifest.json', JSON.stringify(manifest, null, 2));
@@ -717,6 +730,9 @@ export async function importBundleFromFile(
       }
       if (typeof manifest.baseLocked === 'boolean') bundle.baseLocked = manifest.baseLocked;
       if (manifest.customBasePrompt) bundle.customBasePrompt = manifest.customBasePrompt;
+      if (manifest.profile && typeof manifest.profile === 'object') {
+        bundle.profile = {...manifest.profile};
+      }
       if (manifest.livingVideo && Array.isArray(manifest.livingVideo.tracks)) {
         const {sourceUrl: _omit, ...cleanLiving} = manifest.livingVideo;
         bundle.livingVideo = cleanLiving;
@@ -887,4 +903,356 @@ export function downloadStoredAsset(record: StoredAssetRecord): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to encode blob as Data URL'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function fetchImageUrlAsDataUrl(url: string): Promise<string | null> {
+  if (!url) return null;
+  if (url.startsWith('data:')) return url;
+  try {
+    const resp = await fetch(url, {cache: 'no-cache'});
+    if (!resp.ok) return null;
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html')) return null;
+    const blob = await resp.blob();
+    if (!blob || blob.size === 0) return null;
+    return await blobToDataUrl(blob);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Loads the published virtual tutor catalog from `/tutors/catalog.json`.
+ * Falls back to probing `/tutors/tutorA` and `/tutors/tutorB` if catalog.json is absent.
+ */
+export async function loadSiteCatalog(): Promise<SiteTutorCatalog> {
+  if (typeof window !== 'undefined') {
+    try {
+      const resp = await fetch(SITE_CATALOG_URL, {cache: 'no-cache'});
+      if (resp.ok) {
+        const ct = (resp.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('json')) {
+          const parsed = (await resp.json()) as Partial<SiteTutorCatalog>;
+          if (parsed && Array.isArray(parsed.tutors)) {
+            const validTutors: SiteTutorCatalogItem[] = [];
+            const seen = new Set<TutorId>();
+            for (const raw of parsed.tutors) {
+              if (!raw || typeof raw.id !== 'string' || !isValidTutorId(raw.id)) continue;
+              if (seen.has(raw.id)) continue;
+              seen.add(raw.id);
+              const meta = getTutorDisplayMeta(raw.id, null, raw);
+              validTutors.push({
+                id: raw.id,
+                displayName: meta.displayName,
+                shortLabel: meta.shortLabel,
+                roleTitle: meta.roleTitle,
+                gender: meta.gender,
+                age: meta.age,
+                accent: meta.accent,
+                tags: meta.tags,
+                greeting: meta.greeting,
+                published: raw.published !== false,
+                avatarUrl: raw.avatarUrl || `${SITE_TUTOR_BASE_URL}/${raw.id}/base.webp`,
+                hasLivingVideo: Boolean(raw.hasLivingVideo),
+                visemeCount: typeof raw.visemeCount === 'number' ? raw.visemeCount : undefined,
+                updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : parsed.updatedAt,
+              });
+            }
+            return {
+              version: typeof parsed.version === 'number' ? parsed.version : 1,
+              updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+              tutors: validTutors,
+            };
+          }
+        }
+      }
+    } catch {
+      // Fall through to legacy probe
+    }
+  }
+
+  // Fallback for repos that have public/tutors/tutorA & tutorB without catalog.json
+  const fallbackTutors: SiteTutorCatalogItem[] = [];
+  for (const tid of ['tutorA', 'tutorB'] as TutorId[]) {
+    const bundle = await loadSiteDefaultBundle(tid);
+    if (bundle) {
+      const meta = getTutorDisplayMeta(tid, bundle);
+      fallbackTutors.push({
+        id: tid,
+        displayName: meta.displayName,
+        shortLabel: meta.shortLabel,
+        roleTitle: meta.roleTitle,
+        gender: meta.gender,
+        age: meta.age,
+        accent: meta.accent,
+        tags: meta.tags,
+        greeting: meta.greeting,
+        published: true,
+        avatarUrl: bundle.basePlateDataUrl || undefined,
+        hasLivingVideo: Boolean(bundle.livingVideo),
+        visemeCount: FRAME_SLOT_IDS.filter((s) => Boolean(bundle.frames[s]?.imageDataUrl)).length,
+        updatedAt: bundle.updatedAt,
+      });
+    }
+  }
+
+  return {
+    version: 1,
+    updatedAt: Date.now(),
+    tutors: fallbackTutors,
+  };
+}
+
+/**
+ * Lists all TutorIds currently saved in the user's local browser IndexedDB.
+ */
+export async function loadInstalledTutorIds(): Promise<TutorId[]> {
+  try {
+    const db = await openDatabase();
+    if (!db.objectStoreNames.contains(STORE_NAME)) return [];
+    const records = await new Promise<TutorBundle[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).getAll();
+      req.onsuccess = () => resolve((req.result as TutorBundle[]) || []);
+      req.onerror = () => reject(req.error ?? new Error('Failed to list installed tutors'));
+    });
+    return records
+      .filter((r) => r && isValidTutorId(r.id) && hasBundleAssets(r))
+      .map((r) => r.id);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Downloads a published site tutor from `/tutors/<tutorId>/` and persists all its
+ * images (as data URLs) and optional living.mp4 (as Blob) into browser IndexedDB
+ * so the user can use it offline without re-fetching.
+ */
+export async function installSiteTutorToBrowser(
+  tutorId: TutorId,
+  catalogProfile?: Partial<TutorProfileMeta> | null,
+  onProgress?: (pct: number, label: string) => void
+): Promise<TutorBundle> {
+  onProgress?.(5, 'Reading tutor manifest...');
+  const siteBundle = await loadSiteDefaultBundle(tutorId);
+  if (!siteBundle) {
+    throw new Error(`No published tutor assets found at /tutors/${tutorId}/`);
+  }
+
+  const slotsToFetch = FRAME_SLOT_IDS.filter((id) => Boolean(siteBundle.frames[id]?.imageDataUrl));
+  const totalSteps =
+    (siteBundle.basePlateDataUrl ? 1 : 0) +
+    slotsToFetch.length +
+    (siteBundle.livingVideo?.sourceUrl ? 1 : 0) +
+    1;
+  let completed = 0;
+  const tick = (label: string) => {
+    completed += 1;
+    const pct = Math.min(98, Math.round((completed / Math.max(1, totalSteps)) * 100));
+    onProgress?.(pct, label);
+  };
+
+  const localBundle: TutorBundle = {
+    ...siteBundle,
+    profile: {
+      ...(catalogProfile || {}),
+      ...(siteBundle.profile || {}),
+    },
+    frames: {...siteBundle.frames},
+    assetSource: 'browser-db',
+    userModified: true,
+    updatedAt: Date.now(),
+  };
+
+  if (localBundle.basePlateDataUrl) {
+    const dataUrl = await fetchImageUrlAsDataUrl(localBundle.basePlateDataUrl);
+    if (dataUrl) {
+      localBundle.basePlateDataUrl = dataUrl;
+    }
+    tick('Saved base portrait');
+  }
+
+  // Fetch viseme frames in small parallel batches of 4
+  for (let i = 0; i < slotsToFetch.length; i += 4) {
+    const batch = slotsToFetch.slice(i, i + 4);
+    await Promise.all(
+      batch.map(async (slotId) => {
+        const frame = localBundle.frames[slotId];
+        if (!frame?.imageDataUrl) return;
+        const dataUrl = await fetchImageUrlAsDataUrl(frame.imageDataUrl);
+        if (dataUrl) {
+          localBundle.frames[slotId] = {
+            ...frame,
+            imageDataUrl: dataUrl,
+            uploadedAt: Date.now(),
+          };
+        }
+        tick(`Saved viseme ${slotId}`);
+      })
+    );
+  }
+
+  if (localBundle.livingVideo?.sourceUrl) {
+    const videoRecord = await loadLivingVideoBlob(tutorId, localBundle.livingVideo);
+    if (videoRecord?.blob) {
+      await saveLivingVideoBlob(tutorId, videoRecord.blob, videoRecord.fileName);
+      const {sourceUrl: _omit, ...cleanLiving} = localBundle.livingVideo;
+      localBundle.livingVideo = cleanLiving;
+    }
+    tick('Saved living video');
+  }
+
+  await saveTutorBundle(localBundle);
+  onProgress?.(100, 'Installed to local browser storage');
+  return localBundle;
+}
+
+/**
+ * Removes a tutor's locally installed copy from browser IndexedDB.
+ */
+export async function uninstallBrowserTutor(tutorId: TutorId): Promise<void> {
+  const db = await openDatabase();
+  const stores = db.objectStoreNames.contains(VIDEO_STORE_NAME)
+    ? [STORE_NAME, VIDEO_STORE_NAME]
+    : [STORE_NAME];
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(stores, 'readwrite');
+    tx.objectStore(STORE_NAME).delete(tutorId);
+    if (stores.includes(VIDEO_STORE_NAME)) {
+      tx.objectStore(VIDEO_STORE_NAME).delete(tutorId);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to uninstall tutor'));
+  });
+}
+
+/**
+ * Admin Plan-B publisher: exports `catalog.json` + all populated tutor folders
+ * (up to 10 slots) into a single `tutors-site-pack.zip` ready to unzip into `public/tutors/`.
+ */
+export async function exportSitePackAsZip(
+  bundles: Record<TutorId, TutorBundle>
+): Promise<{exportedCount: number; publishedCount: number}> {
+  const zip = new JSZip();
+  const catalogItems: SiteTutorCatalogItem[] = [];
+  let exportedCount = 0;
+
+  for (const tutorId of TUTOR_IDS) {
+    const bundle = bundles[tutorId];
+    if (!bundle || !hasBundleAssets(bundle)) continue;
+
+    const tutorFolder = zip.folder(tutorId);
+    if (!tutorFolder) continue;
+
+    let baseFile: string | undefined;
+    if (bundle.basePlateDataUrl) {
+      const resolvedBase = await resolveAssetBase64AndExt(bundle.basePlateDataUrl);
+      if (resolvedBase) {
+        baseFile = `base.${resolvedBase.ext}`;
+        tutorFolder.file(baseFile, resolvedBase.base64, {base64: true});
+      }
+    }
+
+    const frameFiles: Record<string, string> = {};
+    const visemesFolder = tutorFolder.folder('visemes');
+    if (visemesFolder) {
+      for (const slotId of FRAME_SLOT_IDS) {
+        const frame = bundle.frames[slotId];
+        if (frame?.imageDataUrl) {
+          const resolved = await resolveAssetBase64AndExt(frame.imageDataUrl);
+          if (resolved) {
+            const fileName = `${slotId}.${resolved.ext}`;
+            visemesFolder.file(fileName, resolved.base64, {base64: true});
+            frameFiles[slotId] = `visemes/${fileName}`;
+          }
+        }
+      }
+    }
+
+    let livingVideoFile: string | undefined;
+    let exportedLivingMeta: LivingVideoMeta | undefined;
+    if (bundle.livingVideo) {
+      const {sourceUrl: _omitSourceUrl, ...cleanMeta} = bundle.livingVideo;
+      const videoRecord = await loadLivingVideoBlob(bundle.id, bundle.livingVideo);
+      if (videoRecord?.blob) {
+        const extMatch = videoRecord.fileName.match(/\.(mp4|webm|mov|m4v)$/i);
+        const ext = extMatch
+          ? extMatch[1].toLowerCase()
+          : videoRecord.mimeType.includes('webm')
+            ? 'webm'
+            : 'mp4';
+        livingVideoFile = `living.${ext}`;
+        tutorFolder.file(livingVideoFile, videoRecord.blob);
+        exportedLivingMeta = cleanMeta;
+      }
+    }
+
+    const meta = getTutorDisplayMeta(tutorId, bundle);
+    const cleanProfile: TutorProfileMeta = {
+      displayName: meta.displayName,
+      shortLabel: meta.shortLabel,
+      roleTitle: meta.roleTitle,
+      gender: meta.gender,
+      age: meta.age,
+      accent: meta.accent,
+      tags: meta.tags,
+      greeting: meta.greeting,
+      published: meta.published,
+    };
+
+    const manifest: SiteTutorManifest = {
+      id: bundle.id,
+      version: bundle.version,
+      updatedAt: bundle.updatedAt || Date.now(),
+      baseLocked: bundle.baseLocked,
+      basePlateFileName: bundle.basePlateFileName,
+      baseFile,
+      customBasePrompt: bundle.customBasePrompt,
+      mouthRoi: bundle.mouthRoi,
+      lipLandmarks: bundle.lipLandmarks,
+      hasBasePlate: Boolean(baseFile),
+      uploadedSlots: FRAME_SLOT_IDS.filter((id) => Boolean(frameFiles[id])),
+      frameFiles,
+      livingVideo: exportedLivingMeta,
+      livingVideoFile,
+      profile: cleanProfile,
+    };
+
+    tutorFolder.file('manifest.json', JSON.stringify(manifest, null, 2));
+    exportedCount += 1;
+
+    catalogItems.push({
+      id: tutorId,
+      ...cleanProfile,
+      avatarUrl: baseFile ? `${SITE_TUTOR_BASE_URL}/${tutorId}/${baseFile}` : undefined,
+      hasLivingVideo: Boolean(livingVideoFile),
+      visemeCount: Object.keys(frameFiles).length,
+      updatedAt: manifest.updatedAt,
+    });
+  }
+
+  const catalog: SiteTutorCatalog = {
+    version: 1,
+    updatedAt: Date.now(),
+    tutors: catalogItems,
+  };
+
+  zip.file('catalog.json', JSON.stringify(catalog, null, 2));
+  const zipBlob = await zip.generateAsync({type: 'blob'});
+  triggerDownload(zipBlob, 'tutors-site-pack.zip');
+
+  return {
+    exportedCount,
+    publishedCount: catalogItems.filter((item) => item.published !== false).length,
+  };
 }

@@ -1,4 +1,45 @@
-export type TutorId = 'tutorA' | 'tutorB';
+export const MAX_TUTOR_SLOTS = 10;
+
+export const TUTOR_IDS = [
+  'tutorA',
+  'tutorB',
+  'tutorC',
+  'tutorD',
+  'tutorE',
+  'tutorF',
+  'tutorG',
+  'tutorH',
+  'tutorI',
+  'tutorJ',
+] as const;
+
+export type TutorId = (typeof TUTOR_IDS)[number];
+
+export interface TutorProfileMeta {
+  displayName: string;
+  shortLabel?: string;
+  roleTitle: string;
+  gender: 'female' | 'male';
+  age: number;
+  accent?: string;
+  tags?: string[];
+  greeting?: string;
+  published?: boolean;
+}
+
+export interface SiteTutorCatalogItem extends TutorProfileMeta {
+  id: TutorId;
+  avatarUrl?: string;
+  hasLivingVideo?: boolean;
+  visemeCount?: number;
+  updatedAt?: number;
+}
+
+export interface SiteTutorCatalog {
+  version: number;
+  updatedAt: number;
+  tutors: SiteTutorCatalogItem[];
+}
 
 export type VisemeId =
   | 'V00'
@@ -157,6 +198,8 @@ export interface TutorBundle {
   assetSource?: BundleAssetSource;
   /** True once the user modifies any asset/landmark and persists to browser IndexedDB */
   userModified?: boolean;
+  /** Optional admin-customized tutor profile metadata (name, gender, accent, tags, greeting, published) */
+  profile?: Partial<TutorProfileMeta>;
 }
 
 export type PromptStyle = 'natural' | 'teaching';

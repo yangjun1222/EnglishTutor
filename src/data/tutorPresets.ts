@@ -5,9 +5,12 @@ import {
   LipLandmarks,
   PromptStyle,
   PronunciationDrill,
+  SiteTutorCatalogItem,
+  TUTOR_IDS,
   TutorBundle,
   TutorId,
   TutorPreset,
+  TutorProfileMeta,
   VisemeId,
   VisemeSpec,
 } from '../types/tutor';
@@ -71,7 +74,203 @@ export const TUTOR_PRESETS: Record<TutorId, TutorPreset> = {
     demoLipTone: '#b0726b',
     demoLipShadow: '#744340',
   },
+  tutorC: {
+    id: 'tutorC',
+    displayName: 'Emma',
+    shortLabel: 'Tutor C · Female (29)',
+    roleTitle: 'Friendly 29-year-old conversational & IELTS speaking coach',
+    age: 29,
+    gender: 'female',
+    starterPortraitUrl: STARTER_PORTRAIT_A,
+    basePortraitPrompt:
+      'Photorealistic studio headshot of a 29-year-old female British English tutor, front-facing directly at eye level, centered head and shoulders in 1:1 square 512x512 composition, neutral relaxed expression, mouth gently closed, soft even studio key light, plain neutral dark-grey studio background, sharp focus on eyes and lips, authentic natural skin texture. No text, no watermarks.',
+    defaultMouthRoi: {x: 156, y: 192, width: 200, height: 160, featherPx: 22},
+    defaultLipLandmarks: {...DEFAULT_LIP_LANDMARKS},
+    demoEyeCenterY: 178,
+    demoSkinTone: '#d9ae94',
+    demoLipTone: '#ba7672',
+    demoLipShadow: '#7c4544',
+  },
+  tutorD: {
+    id: 'tutorD',
+    displayName: 'James',
+    shortLabel: 'Tutor D · Male (38)',
+    roleTitle: 'Calm 38-year-old business English & presentation mentor',
+    age: 38,
+    gender: 'male',
+    starterPortraitUrl: STARTER_PORTRAIT_B,
+    basePortraitPrompt:
+      'Photorealistic studio headshot of a 38-year-old male business English mentor, front-facing directly at eye level, centered head and shoulders in 1:1 square 512x512 composition, neutral relaxed expression, mouth gently closed, clean-shaven jawline, soft even studio key light, plain neutral dark-grey studio background. No text, no watermarks.',
+    defaultMouthRoi: {x: 156, y: 162, width: 200, height: 160, featherPx: 22},
+    defaultLipLandmarks: {...DEFAULT_LIP_LANDMARKS},
+    demoEyeCenterY: 158,
+    demoSkinTone: '#cca086',
+    demoLipTone: '#ad706a',
+    demoLipShadow: '#70413e',
+  },
+  tutorE: {
+    id: 'tutorE',
+    displayName: 'Sophia',
+    shortLabel: 'Tutor E · Female (27)',
+    roleTitle: 'Energetic 27-year-old daily dialogue & travel English tutor',
+    age: 27,
+    gender: 'female',
+    starterPortraitUrl: STARTER_PORTRAIT_A,
+    basePortraitPrompt:
+      'Photorealistic studio headshot of a 27-year-old female English tutor, front-facing directly at eye level, centered head and shoulders in 1:1 square 512x512 composition, neutral relaxed expression, mouth gently closed, soft even studio key light, plain neutral dark-grey studio background. No text, no watermarks.',
+    defaultMouthRoi: {x: 156, y: 192, width: 200, height: 160, featherPx: 22},
+    defaultLipLandmarks: {...DEFAULT_LIP_LANDMARKS},
+    demoEyeCenterY: 178,
+    demoSkinTone: '#d6a98e',
+    demoLipTone: '#b97470',
+    demoLipShadow: '#7a4342',
+  },
+  tutorF: {
+    id: 'tutorF',
+    displayName: 'Liam',
+    shortLabel: 'Tutor F · Male (31)',
+    roleTitle: 'Patient 31-year-old academic & tech English instructor',
+    age: 31,
+    gender: 'male',
+    starterPortraitUrl: STARTER_PORTRAIT_B,
+    basePortraitPrompt:
+      'Photorealistic studio headshot of a 31-year-old male English instructor, front-facing directly at eye level, centered head and shoulders in 1:1 square 512x512 composition, neutral relaxed expression, mouth gently closed, clean-shaven jawline, soft even studio key light, plain neutral dark-grey studio background. No text, no watermarks.',
+    defaultMouthRoi: {x: 156, y: 162, width: 200, height: 160, featherPx: 22},
+    defaultLipLandmarks: {...DEFAULT_LIP_LANDMARKS},
+    demoEyeCenterY: 158,
+    demoSkinTone: '#cfa187',
+    demoLipTone: '#b0726b',
+    demoLipShadow: '#744340',
+  },
+  tutorG: {
+    id: 'tutorG',
+    displayName: 'Olivia',
+    shortLabel: 'Tutor G · Female (35)',
+    roleTitle: 'Expressive 35-year-old American accent & shadowing coach',
+    age: 35,
+    gender: 'female',
+    starterPortraitUrl: STARTER_PORTRAIT_A,
+    basePortraitPrompt:
+      'Photorealistic studio headshot of a 35-year-old female American English coach, front-facing directly at eye level, centered head and shoulders in 1:1 square 512x512 composition, neutral relaxed expression, mouth gently closed, soft even studio key light, plain neutral dark-grey studio background. No text, no watermarks.',
+    defaultMouthRoi: {x: 156, y: 192, width: 200, height: 160, featherPx: 22},
+    defaultLipLandmarks: {...DEFAULT_LIP_LANDMARKS},
+    demoEyeCenterY: 178,
+    demoSkinTone: '#d4a78c',
+    demoLipTone: '#b7726e',
+    demoLipShadow: '#794240',
+  },
+  tutorH: {
+    id: 'tutorH',
+    displayName: 'Noah',
+    shortLabel: 'Tutor H · Male (28)',
+    roleTitle: 'Approachable 28-year-old casual conversation partner',
+    age: 28,
+    gender: 'male',
+    starterPortraitUrl: STARTER_PORTRAIT_B,
+    basePortraitPrompt:
+      'Photorealistic studio headshot of a 28-year-old male English conversation tutor, front-facing directly at eye level, centered head and shoulders in 1:1 square 512x512 composition, neutral relaxed expression, mouth gently closed, clean-shaven jawline, soft even studio key light, plain neutral dark-grey studio background. No text, no watermarks.',
+    defaultMouthRoi: {x: 156, y: 162, width: 200, height: 160, featherPx: 22},
+    defaultLipLandmarks: {...DEFAULT_LIP_LANDMARKS},
+    demoEyeCenterY: 158,
+    demoSkinTone: '#d0a288',
+    demoLipTone: '#b1736c',
+    demoLipShadow: '#754441',
+  },
+  tutorI: {
+    id: 'tutorI',
+    displayName: 'Grace',
+    shortLabel: 'Tutor I · Female (40)',
+    roleTitle: 'Experienced 40-year-old interview & executive communication coach',
+    age: 40,
+    gender: 'female',
+    starterPortraitUrl: STARTER_PORTRAIT_A,
+    basePortraitPrompt:
+      'Photorealistic studio headshot of a 40-year-old female executive English coach, front-facing directly at eye level, centered head and shoulders in 1:1 square 512x512 composition, neutral relaxed expression, mouth gently closed, soft even studio key light, plain neutral dark-grey studio background. No text, no watermarks.',
+    defaultMouthRoi: {x: 156, y: 192, width: 200, height: 160, featherPx: 22},
+    defaultLipLandmarks: {...DEFAULT_LIP_LANDMARKS},
+    demoEyeCenterY: 178,
+    demoSkinTone: '#d5a88d',
+    demoLipTone: '#b87470',
+    demoLipShadow: '#7b4342',
+  },
+  tutorJ: {
+    id: 'tutorJ',
+    displayName: 'Ethan',
+    shortLabel: 'Tutor J · Male (36)',
+    roleTitle: 'Clear-voiced 36-year-old listening & news English tutor',
+    age: 36,
+    gender: 'male',
+    starterPortraitUrl: STARTER_PORTRAIT_B,
+    basePortraitPrompt:
+      'Photorealistic studio headshot of a 36-year-old male English tutor, front-facing directly at eye level, centered head and shoulders in 1:1 square 512x512 composition, neutral relaxed expression, mouth gently closed, clean-shaven jawline, soft even studio key light, plain neutral dark-grey studio background. No text, no watermarks.',
+    defaultMouthRoi: {x: 156, y: 162, width: 200, height: 160, featherPx: 22},
+    defaultLipLandmarks: {...DEFAULT_LIP_LANDMARKS},
+    demoEyeCenterY: 158,
+    demoSkinTone: '#cfa187',
+    demoLipTone: '#b0726b',
+    demoLipShadow: '#744340',
+  },
 };
+
+export function isValidTutorId(value: string): value is TutorId {
+  return (TUTOR_IDS as readonly string[]).includes(value);
+}
+
+export interface ResolvedTutorMeta extends TutorPreset {
+  accent: string;
+  tags: string[];
+  greeting: string;
+  published: boolean;
+}
+
+export function getTutorDisplayMeta(
+  tutorId: TutorId,
+  bundle?: Partial<TutorBundle> | null,
+  catalogItem?: Partial<SiteTutorCatalogItem> | null
+): ResolvedTutorMeta {
+  const preset = TUTOR_PRESETS[tutorId] || TUTOR_PRESETS.tutorA;
+  const profile: Partial<TutorProfileMeta> = {
+    ...(catalogItem || {}),
+    ...(bundle?.profile || {}),
+  };
+  const displayName = (profile.displayName || '').trim() || preset.displayName;
+  const gender = profile.gender === 'male' || profile.gender === 'female' ? profile.gender : preset.gender;
+  const age = typeof profile.age === 'number' && Number.isFinite(profile.age) && profile.age > 0 ? profile.age : preset.age;
+  const roleTitle = (profile.roleTitle || '').trim() || preset.roleTitle;
+  const slotLetter = tutorId.replace(/^tutor/i, '').toUpperCase();
+  const shortLabel =
+    (profile.shortLabel || '').trim() ||
+    `Tutor ${slotLetter} · ${gender === 'male' ? 'Male' : 'Female'} (${age})`;
+  const accent = (profile.accent || '').trim() || 'General American';
+  const tags =
+    Array.isArray(profile.tags) && profile.tags.length > 0
+      ? profile.tags.filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim())
+      : ['Pronunciation', 'Speaking'];
+  const greeting =
+    (profile.greeting || '').trim() ||
+    `Hi there! I'm ${displayName}. Ready to practice natural English pronunciation together?`;
+  const published = profile.published !== false;
+
+  return {
+    ...preset,
+    displayName,
+    shortLabel,
+    roleTitle,
+    gender,
+    age,
+    accent,
+    tags,
+    greeting,
+    published,
+  };
+}
+
+export function getTutorGender(
+  tutorId: TutorId,
+  bundle?: Partial<TutorBundle> | null
+): 'female' | 'male' {
+  return getTutorDisplayMeta(tutorId, bundle).gender;
+}
 
 const STRICT_IDENTITY_LOCK_SUFFIX =
   'Keep the exact same person, head pose, camera framing, eyes, eyebrows, nose, hair, clothing, soft even studio lighting, skin texture, and plain neutral studio background 100% pixel-aligned and unchanged from the reference portrait. Modify ONLY the mouth, lips, jaw, teeth, and tongue.';

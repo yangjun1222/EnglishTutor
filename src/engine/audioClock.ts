@@ -1,3 +1,4 @@
+import {TUTOR_PRESETS} from '../data/tutorPresets';
 import {TutorId, VisemeSegment} from '../types/tutor';
 import {
   alignTimelineToAudioEnvelope,
@@ -69,7 +70,8 @@ const MALE_VOICE_HINTS = [
 export function pickBrowserVoiceForTutor(
   voices: SpeechSynthesisVoice[],
   tutorId: TutorId,
-  preferredVoiceUri?: string
+  preferredVoiceUri?: string,
+  genderOverride?: 'female' | 'male'
 ): SpeechSynthesisVoice | null {
   if (!voices || voices.length === 0) return null;
 
@@ -83,7 +85,8 @@ export function pickBrowserVoiceForTutor(
 
   const enVoices = voices.filter((v) => /^en([-_]|$)/i.test(v.lang));
   const pool = enVoices.length > 0 ? enVoices : voices;
-  const hints = tutorId === 'tutorB' ? MALE_VOICE_HINTS : FEMALE_VOICE_HINTS;
+  const resolvedGender = genderOverride ?? TUTOR_PRESETS[tutorId]?.gender ?? 'female';
+  const hints = resolvedGender === 'male' ? MALE_VOICE_HINTS : FEMALE_VOICE_HINTS;
 
   let bestVoice: SpeechSynthesisVoice | null = null;
   let bestScore = -Infinity;
@@ -311,6 +314,10 @@ export class AudioMasterClock {
   private speechAnchorPerfMs = 0;
   private speechStartDelayMs = 0;
   private speechTempoScale = 1.0;
+  private adaptiveTempoScale = 1.0;
+  private lastBoundaryPerfMs = 0;
+  private lastBoundaryClockMs = 0;
+  private hasReceivedBoundary = false;
   private speechKeepAliveTimer: number | null = null;
   private speechWordCharOffsets: Array<{charStart: number; charEnd: number; startMs: number}> = [];
 
@@ -488,7 +495,12 @@ export class AudioMasterClock {
       if (rawDeltaMs <= 0 && this.speechAnchorClockMs === 0) {
         return 0;
       }
-      const elapsedMs = Math.max(0, rawDeltaMs) * this.playbackRate * this.speechTempoScale;
+      // Once word boundaries arrive, adaptiveTempoScale tracks the live voice speed directly;
+      // before boundaries (or on voices without onboundary), apply calibrated speechTempoScale.
+      const effectiveScale = this.hasReceivedBoundary
+        ? this.adaptiveTempoScale
+        : this.playbackRate * this.speechTempoScale;
+      const elapsedMs = Math.max(0, rawDeltaMs) * effectiveScale;
       const clockMs = this.speechAnchorClockMs + elapsedMs;
       return Math.min(this.durationMs || Number.MAX_SAFE_INTEGER, Math.max(0, clockMs));
     }
@@ -923,15 +935,20 @@ export class AudioMasterClock {
           ? Math.max(0.45, Math.min(1.5, opts.browserTempoScale))
           : 1.0;
 
-      const markStarted = () => {
+      const markStarted = (immediate = false) => {
         if (started || seq !== this.playSeq) return;
         started = true;
         this.source = 'browser-tts';
         this.playing = true;
+        this.hasReceivedBoundary = false;
+        this.adaptiveTempoScale = this.playbackRate * this.speechTempoScale;
+        this.lastBoundaryPerfMs = 0;
+        this.lastBoundaryClockMs = 0;
         this.speechAnchorClockMs = 0;
-        this.speechAnchorPerfMs = performance.now() + this.speechStartDelayMs;
+        // Apply calibrated onset delay only at utterance start (never freeze mid-sentence)
+        this.speechAnchorPerfMs = performance.now() + (immediate ? 0 : this.speechStartDelayMs);
 
-        // Chromium workaround: keep long utterances alive past ~15s
+        // Chromium workaround: keep long utterances alive past ~15s without stuttering short sentences
         this.clearSpeechKeepAlive();
         this.speechKeepAliveTimer = window.setInterval(() => {
           if (seq !== this.playSeq || !this.playing) {
@@ -946,7 +963,7 @@ export class AudioMasterClock {
           } catch {
             // Ignore pause/resume errors on browsers that don't support it
           }
-        }, 10000);
+        }, 14000);
 
         opts.onStart?.({source: 'browser-tts', durationMs: this.durationMs});
         if (!settled) {
@@ -956,18 +973,37 @@ export class AudioMasterClock {
       };
 
       utterance.onstart = () => {
-        markStarted();
+        markStarted(false);
       };
 
       utterance.onboundary = (event: SpeechSynthesisEvent) => {
-        if (seq !== this.playSeq || !this.playing) return;
+        if (seq !== this.playSeq) return;
+        if (!started) {
+          markStarted(true);
+        }
+        if (!this.playing) return;
+        if (event.name && event.name !== 'word') return;
         const charIdx = event.charIndex;
         if (typeof charIdx !== 'number' || charIdx < 0) return;
+
+        const now = performance.now();
         for (const entry of this.speechWordCharOffsets) {
           if (charIdx >= entry.charStart && charIdx <= entry.charEnd + 1) {
-            const boundaryOffsetMs = Math.max(0, Math.min(180, this.speechStartDelayMs * 0.35));
+            // Measure live voice cadence between consecutive word boundaries to prevent sluggishness
+            if (this.hasReceivedBoundary && this.lastBoundaryPerfMs > 0) {
+              const dtReal = now - this.lastBoundaryPerfMs;
+              const dtTimeline = entry.startMs - this.lastBoundaryClockMs;
+              if (dtReal >= 60 && dtTimeline >= 60) {
+                const measuredScale = Math.max(0.65, Math.min(1.65, dtTimeline / dtReal));
+                this.adaptiveTempoScale = this.adaptiveTempoScale * 0.55 + measuredScale * 0.45;
+              }
+            }
+            this.hasReceivedBoundary = true;
+            this.lastBoundaryPerfMs = now;
+            this.lastBoundaryClockMs = entry.startMs;
+            // Anchor immediately at now (zero artificial future freeze!)
             this.speechAnchorClockMs = entry.startMs;
-            this.speechAnchorPerfMs = performance.now() + boundaryOffsetMs;
+            this.speechAnchorPerfMs = now;
             break;
           }
         }
@@ -1019,7 +1055,7 @@ export class AudioMasterClock {
           if (synth.speaking || synth.pending) {
             markStarted();
           }
-        }, 280);
+        }, 120);
       } catch (err) {
         if (!settled) {
           settled = true;

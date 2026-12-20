@@ -42,6 +42,7 @@ import {
 } from '../types/tutor';
 import {
   PRONUNCIATION_DRILLS,
+  getTutorDisplayMeta,
   TUTOR_PRESETS,
   VISEME_SPEC_MAP,
 } from '../data/tutorPresets';
@@ -88,6 +89,8 @@ interface LiveTutorViewProps {
   activeTutorId: TutorId;
   onSelectTutor: (id: TutorId) => void;
   bundle: TutorBundle;
+  availableTutorIds?: TutorId[];
+  bundles?: Partial<Record<TutorId, TutorBundle>>;
   useDemoMode: boolean;
   onToggleDemoMode: (val: boolean) => void;
   demoTriggerCount: number;
@@ -391,13 +394,21 @@ export function LiveTutorView({
   activeTutorId,
   onSelectTutor,
   bundle,
+  availableTutorIds,
+  bundles,
   useDemoMode,
   onToggleDemoMode,
   demoTriggerCount,
   onOpenAssetFactory,
 }: LiveTutorViewProps) {
   const {bi} = useLanguage();
-  const preset = TUTOR_PRESETS[activeTutorId];
+  const preset = getTutorDisplayMeta(activeTutorId, bundle);
+  const switcherTutorIds: TutorId[] =
+    availableTutorIds && availableTutorIds.length > 0
+      ? availableTutorIds
+      : (['tutorA', 'tutorB'] as TutorId[]);
+  const bundlesRef = useRef(bundles);
+  bundlesRef.current = bundles;
   const uploadedFrameCount = FRAME_SLOT_IDS.filter((id) =>
     Boolean(bundle.frames[id]?.imageDataUrl)
   ).length;
@@ -424,7 +435,7 @@ export function LiveTutorView({
   const bundleRef = useRef<TutorBundle>(bundle);
   const presetRef = useRef(preset);
   const blendModeRef = useRef<MouthBlendMode>('crisp');
-  const crispnessRef = useRef<number>(0.74);
+  const crispnessRef = useRef<number>(0.86);
   const warpStrengthRef = useRef<number>(0.35);
   const articulationIntensityRef = useRef<number>(0.75);
   const motionPresetRef = useRef<MotionPreset>('natural');
@@ -452,7 +463,7 @@ export function LiveTutorView({
   const [manualViseme, setManualViseme] = useState<VisemeId | null>(null);
   const [showRoiOverlay, setShowRoiOverlay] = useState(false);
   const [blendMode, setBlendMode] = useState<MouthBlendMode>('crisp');
-  const [crispness, setCrispness] = useState<number>(0.74);
+  const [crispness, setCrispness] = useState<number>(0.86);
   const [warpStrength, setWarpStrength] = useState<number>(0.35);
   const [articulationIntensity, setArticulationIntensity] = useState<number>(0.75);
   const [motionPreset, setMotionPreset] = useState<MotionPreset>('natural');
@@ -800,7 +811,7 @@ export function LiveTutorView({
           const nextWelcome: ChatMessage = {
             id: `welcome-${activeTutorId}`,
             role: 'tutor',
-            text: activeTutorId === 'tutorA' ? WELCOME_MESSAGE_A : WELCOME_MESSAGE_B,
+            text: getTutorDisplayMeta(activeTutorId, bundle).greeting,
             timestamp: Date.now(),
             tutorId: activeTutorId,
           };
@@ -825,7 +836,7 @@ export function LiveTutorView({
     }
 
     let rafId = 0;
-    const TARGET_FRAME_MS = 1000 / 30;
+    const TARGET_FRAME_MS = 1000 / 45;
     let lastDrawTime = 0;
     let fpsFrames = 0;
     let fpsWindowStart = performance.now();
@@ -1046,8 +1057,9 @@ export function LiveTutorView({
       latencyMs: number;
       via: 'direct' | 'proxy';
     }> => {
+      const tutorGender = getTutorDisplayMeta(tutorId, bundlesRef.current?.[tutorId]).gender;
       const voice =
-        tutorId === 'tutorB'
+        tutorGender === 'male'
           ? config.voiceTutorB.trim() || 'am_michael'
           : config.voiceTutorA.trim() || 'af_heart';
       const speedVal = config.sendSpeedParam ? activeRate : 1.0;
@@ -1242,8 +1254,9 @@ export function LiveTutorView({
         }
 
         const browserCfg = browserTtsConfigRef.current;
+        const tutorGender = getTutorDisplayMeta(tutorId, bundlesRef.current?.[tutorId]).gender;
         const preferredVoiceUri =
-          tutorId === 'tutorB' ? browserCfg.voiceUriTutorB : browserCfg.voiceUriTutorA;
+          tutorGender === 'male' ? browserCfg.voiceUriTutorB : browserCfg.voiceUriTutorA;
 
         let playbackErrorMsg = '';
         const playedSource = await clock.play({
@@ -1630,10 +1643,11 @@ export function LiveTutorView({
     }
     const cfg = browserTtsConfigRef.current;
     const tutorId = activeTutorIdRef.current;
+    const tutorMeta = getTutorDisplayMeta(tutorId, bundlesRef.current?.[tutorId]);
     const preferredVoiceUri =
-      tutorId === 'tutorB' ? cfg.voiceUriTutorB : cfg.voiceUriTutorA;
+      tutorMeta.gender === 'male' ? cfg.voiceUriTutorB : cfg.voiceUriTutorA;
     const voices = window.speechSynthesis.getVoices();
-    const chosenVoice = pickBrowserVoiceForTutor(voices, tutorId, preferredVoiceUri);
+    const chosenVoice = pickBrowserVoiceForTutor(voices, tutorId, preferredVoiceUri, tutorMeta.gender);
     const voiceLabel = chosenVoice
       ? `${chosenVoice.name} (${chosenVoice.lang})`
       : bi('System default voice', '系统默认音色');
@@ -1645,10 +1659,7 @@ export function LiveTutorView({
 
     const clock = clockRef.current;
     try {
-      const sampleText =
-        tutorId === 'tutorB'
-          ? 'Hello! Browser built-in voice for David is ready for our English practice.'
-          : 'Hi there! Browser built-in voice for Claire is ready for our English practice.';
+      const sampleText = `Hello! Browser built-in voice for ${tutorMeta.displayName} is ready for our English practice.`;
       if (!clock) {
         throw new Error('Audio clock not initialized');
       }
@@ -1745,10 +1756,11 @@ export function LiveTutorView({
     const clock = clockRef.current;
     clock?.unlockAudio();
     try {
-      const sampleText =
-        activeTutorIdRef.current === 'tutorB'
-          ? 'Hello! Local Kokoro voice for David is connected and ready.'
-          : 'Hi there! Local Kokoro voice for Claire is connected and ready.';
+      const activeMeta = getTutorDisplayMeta(
+        activeTutorIdRef.current,
+        bundlesRef.current?.[activeTutorIdRef.current]
+      );
+      const sampleText = `Hello! Local Kokoro voice for ${activeMeta.displayName} is connected and ready.`;
       const res = await synthesizeLocalTts(sampleText, activeTutorIdRef.current, 1.0, cfg);
       setLocalTtsTestStatus({
         state: 'ok',
@@ -2656,16 +2668,16 @@ export function LiveTutorView({
                 <span>{bi('Models', '模型配置')}</span>
               </button>
 
-              <div className="inline-flex items-center p-1 rounded-lg bg-[#131A26] border border-[#233045]">
-                {(['tutorA', 'tutorB'] as TutorId[]).map((tid) => {
-                  const p = TUTOR_PRESETS[tid];
+              <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#131A26] border border-[#233045] max-w-full overflow-x-auto">
+                {switcherTutorIds.map((tid) => {
+                  const p = getTutorDisplayMeta(tid, bundles?.[tid]);
                   const active = activeTutorId === tid;
                   return (
                     <button
                       key={tid}
                       type="button"
                       onClick={() => onSelectTutor(tid)}
-                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                         active
                           ? 'bg-[#0EA5E9] text-[#0B0F17]'
                           : 'text-[#98A8BF] hover:text-[#E8EEF7]'
@@ -2676,6 +2688,14 @@ export function LiveTutorView({
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  onClick={onOpenAssetFactory}
+                  className="px-2.5 py-1.5 text-xs font-medium rounded-md text-[#38BDF8] hover:bg-[#1B2536] transition-colors whitespace-nowrap shrink-0"
+                  title={bi('Browse and install more virtual tutors', '浏览并安装更多虚拟外教')}
+                >
+                  + {bi('More Tutors', '选择外教')}
+                </button>
               </div>
             </div>
 
@@ -2773,7 +2793,7 @@ export function LiveTutorView({
                   onClick={onOpenAssetFactory}
                   className="pointer-events-auto text-xs font-medium text-[#38BDF8] hover:underline whitespace-nowrap shrink-0"
                 >
-                  {bi('Upload Flow Assets', '上传素材')}
+                  {bi('Choose Virtual Tutor', '选择虚拟外教')}
                 </button>
               )}
             </div>
@@ -3153,8 +3173,7 @@ export function LiveTutorView({
                   const fresh: ChatMessage = {
                     id: `welcome-${activeTutorId}-${Date.now()}`,
                     role: 'tutor',
-                    text:
-                      activeTutorId === 'tutorA' ? WELCOME_MESSAGE_A : WELCOME_MESSAGE_B,
+                    text: getTutorDisplayMeta(activeTutorId, bundle).greeting,
                     timestamp: Date.now(),
                     tutorId: activeTutorId,
                   };
@@ -3175,7 +3194,7 @@ export function LiveTutorView({
               {messages.map((msg) => {
                 const isTutor = msg.role === 'tutor';
                 const speakerName = isTutor
-                  ? TUTOR_PRESETS[msg.tutorId ?? activeTutorId].displayName
+                  ? getTutorDisplayMeta(msg.tutorId ?? activeTutorId, bundles?.[msg.tutorId ?? activeTutorId]).displayName
                   : bi('You', '你');
 
                 return (

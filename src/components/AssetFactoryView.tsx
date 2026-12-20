@@ -31,11 +31,13 @@ import {
   NATURAL_KEY_SLOT_IDS,
   PromptStyle,
   TutorBundle,
+  TUTOR_IDS,
   TutorId,
 } from '../types/tutor';
 import {
   CORE_VISEME_SPECS,
   NATURAL_KEY_VISEME_SPECS,
+  getTutorDisplayMeta,
   TUTOR_PRESETS,
   VISEME_SPECS,
   buildGoogleFlowPromptSheet,
@@ -125,7 +127,7 @@ export function AssetFactoryView({
   const importFileRef = useRef<HTMLInputElement | null>(null);
 
   const bundle = bundles[activeTutorId];
-  const preset = TUTOR_PRESETS[activeTutorId];
+  const preset = getTutorDisplayMeta(activeTutorId, bundle);
   const basePrompt = bundle.customBasePrompt ?? preset.basePortraitPrompt;
 
   const uploadedCoreCount = CORE_FRAME_SLOT_IDS.filter((id) =>
@@ -139,10 +141,11 @@ export function AssetFactoryView({
 
   const storedAssets = listStoredBundleAssets(bundle);
   const activeBundleBytes = getBundleTotalBytes(bundle);
-  const tutorAAssetCount = listStoredBundleAssets(bundles.tutorA).length;
-  const tutorBAssetCount = listStoredBundleAssets(bundles.tutorB).length;
-  const tutorABytes = getBundleTotalBytes(bundles.tutorA);
-  const tutorBBytes = getBundleTotalBytes(bundles.tutorB);
+  const allTutorStorageStats = TUTOR_IDS.map((tid) => ({
+    id: tid,
+    count: listStoredBundleAssets(bundles[tid]).length,
+    bytes: getBundleTotalBytes(bundles[tid]),
+  }));
 
   const specLabelById = new Map<string, string>(
     VISEME_SPECS.map((s) => [s.id, s.name])
@@ -639,25 +642,39 @@ export function AssetFactoryView({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Tutor A / B Segmented Switcher */}
-          <div className="inline-flex items-center p-1 rounded-lg bg-[#131A26] border border-[#233045]">
-            {(['tutorA', 'tutorB'] as TutorId[]).map((tid) => {
-              const p = TUTOR_PRESETS[tid];
+          {/* 10-Slot Tutor Switcher */}
+          <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-[#131A26] border border-[#233045]">
+            {TUTOR_IDS.map((tid, idx) => {
+              const b = bundles[tid];
+              const p = getTutorDisplayMeta(tid, b);
               const active = activeTutorId === tid;
+              const assetCount = listStoredBundleAssets(b).length;
+              const hasAssets = assetCount > 0 || Boolean(b.livingVideo);
               return (
                 <button
                   key={tid}
                   type="button"
                   onClick={() => onSelectTutor(tid)}
-                  className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-[#0EA5E9] text-[#0B0F17]'
-                      : 'text-[#98A8BF] hover:text-[#E8EEF7]'
+                      : hasAssets
+                        ? 'bg-[#192232] text-[#E8EEF7] hover:bg-[#233045]'
+                        : 'text-[#8496B0] hover:text-[#E8EEF7]'
                   }`}
                 >
-                  {p.displayName} (
-                  {p.gender === 'female' ? bi('Female, 32', '女，32岁') : bi('Male, 34', '男，34岁')}
-                  )
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      hasAssets
+                        ? p.published
+                          ? 'bg-[#10B981]'
+                          : 'bg-[#F59E0B]'
+                        : 'bg-[#3A4A63]'
+                    }`}
+                  />
+                  <span>
+                    {idx + 1}. {p.displayName}
+                  </span>
                 </button>
               );
             })}
@@ -672,6 +689,187 @@ export function AssetFactoryView({
             {bi('Test in Live Tutor', '前往实时导师测试')}
           </button>
         </div>
+      </div>
+
+      {/* Admin Tutor Profile & Publishing Metadata Card */}
+      <div className="bg-[#111722] border border-[#233045] rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-[#E8EEF7]">
+              {bi(
+                `Virtual Tutor Profile (${activeTutorId})`,
+                `虚拟教师基础资料与上架状态（槽位 ${TUTOR_IDS.indexOf(activeTutorId) + 1} / ${activeTutorId}）`
+              )}
+            </h2>
+            <p className="text-xs text-[#8496B0] mt-0.5">
+              {bi(
+                'Users see this name, accent, bio, and tags in the Tutor Selection Gallery.',
+                '以下名称、口音、简介与标签会展示在用户前台的「选择外教」页面中。'
+              )}
+            </p>
+          </div>
+          <label className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#131A26] border border-[#233045] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={preset.published}
+              onChange={(e) =>
+                onUpdateBundle(activeTutorId, (prev) => ({
+                  ...prev,
+                  profile: {
+                    ...prev.profile,
+                    published: e.target.checked,
+                  },
+                }))
+              }
+              className="accent-[#10B981] w-4 h-4"
+            />
+            <span className="text-xs font-medium text-[#E8EEF7]">
+              {preset.published
+                ? bi('Published (Visible to Users)', '已上架（用户可见）')
+                : bi('Draft (Hidden from Users)', '草稿（前台隐藏）')}
+            </span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-[#98A8BF]">
+              {bi('Display Name', '外教名称')}
+            </span>
+            <input
+              type="text"
+              value={preset.displayName}
+              onChange={(e) =>
+                onUpdateBundle(activeTutorId, (prev) => ({
+                  ...prev,
+                  profile: {...prev.profile, displayName: e.target.value},
+                }))
+              }
+              className="w-full px-3 py-2 text-xs rounded-lg bg-[#0B0F17] border border-[#233045] text-[#E8EEF7] focus:outline-none focus:border-[#0EA5E9]"
+            />
+          </label>
+
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-[#98A8BF]">
+              {bi('Voice Gender', '性别 / 语音声线')}
+            </span>
+            <select
+              value={preset.gender}
+              onChange={(e) =>
+                onUpdateBundle(activeTutorId, (prev) => ({
+                  ...prev,
+                  profile: {
+                    ...prev.profile,
+                    gender: e.target.value === 'male' ? 'male' : 'female',
+                  },
+                }))
+              }
+              className="w-full px-3 py-2 text-xs rounded-lg bg-[#0B0F17] border border-[#233045] text-[#E8EEF7] focus:outline-none focus:border-[#0EA5E9]"
+            >
+              <option value="female">{bi('Female (女声)', '女 (Female)')}</option>
+              <option value="male">{bi('Male (男声)', '男 (Male)')}</option>
+            </select>
+          </label>
+
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-[#98A8BF]">
+              {bi('Age', '年龄')}
+            </span>
+            <input
+              type="number"
+              min={18}
+              max={80}
+              value={preset.age}
+              onChange={(e) =>
+                onUpdateBundle(activeTutorId, (prev) => ({
+                  ...prev,
+                  profile: {
+                    ...prev.profile,
+                    age: Number(e.target.value) || preset.age,
+                  },
+                }))
+              }
+              className="w-full px-3 py-2 text-xs rounded-lg bg-[#0B0F17] border border-[#233045] text-[#E8EEF7] focus:outline-none focus:border-[#0EA5E9]"
+            />
+          </label>
+
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-[#98A8BF]">
+              {bi('Accent / Style', '口音风格')}
+            </span>
+            <input
+              type="text"
+              value={preset.accent}
+              placeholder="General American / British RP"
+              onChange={(e) =>
+                onUpdateBundle(activeTutorId, (prev) => ({
+                  ...prev,
+                  profile: {...prev.profile, accent: e.target.value},
+                }))
+              }
+              className="w-full px-3 py-2 text-xs rounded-lg bg-[#0B0F17] border border-[#233045] text-[#E8EEF7] focus:outline-none focus:border-[#0EA5E9]"
+            />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-[#98A8BF]">
+              {bi('Short Bio / Role Title', '角色简介')}
+            </span>
+            <input
+              type="text"
+              value={preset.roleTitle}
+              onChange={(e) =>
+                onUpdateBundle(activeTutorId, (prev) => ({
+                  ...prev,
+                  profile: {...prev.profile, roleTitle: e.target.value},
+                }))
+              }
+              className="w-full px-3 py-2 text-xs rounded-lg bg-[#0B0F17] border border-[#233045] text-[#E8EEF7] focus:outline-none focus:border-[#0EA5E9]"
+            />
+          </label>
+
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-[#98A8BF]">
+              {bi('Tags (comma-separated)', '标签（英文逗号分隔）')}
+            </span>
+            <input
+              type="text"
+              value={preset.tags.join(', ')}
+              onChange={(e) =>
+                onUpdateBundle(activeTutorId, (prev) => ({
+                  ...prev,
+                  profile: {
+                    ...prev.profile,
+                    tags: e.target.value
+                      .split(/[,，]/)
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                  },
+                }))
+              }
+              className="w-full px-3 py-2 text-xs rounded-lg bg-[#0B0F17] border border-[#233045] text-[#E8EEF7] focus:outline-none focus:border-[#0EA5E9]"
+            />
+          </label>
+        </div>
+
+        <label className="block space-y-1">
+          <span className="text-[11px] font-medium text-[#98A8BF]">
+            {bi('Preview & Welcome Greeting (English)', '预览试听台词 / 欢迎语（英文）')}
+          </span>
+          <input
+            type="text"
+            value={preset.greeting}
+            onChange={(e) =>
+              onUpdateBundle(activeTutorId, (prev) => ({
+                ...prev,
+                profile: {...prev.profile, greeting: e.target.value},
+              }))
+            }
+            className="w-full px-3 py-2 text-xs rounded-lg bg-[#0B0F17] border border-[#233045] text-[#E8EEF7] focus:outline-none focus:border-[#0EA5E9]"
+          />
+        </label>
       </div>
 
       {/* Progress & Local Browser Storage Utility Strip */}
@@ -1840,21 +2038,10 @@ export function AssetFactoryView({
                 </span>
               </div>
               <div className="space-y-2">
-                {(
-                  [
-                    {
-                      id: 'tutorA' as TutorId,
-                      count: tutorAAssetCount,
-                      bytes: tutorABytes,
-                    },
-                    {
-                      id: 'tutorB' as TutorId,
-                      count: tutorBAssetCount,
-                      bytes: tutorBBytes,
-                    },
-                  ] as const
-                ).map((item) => {
-                  const p = TUTOR_PRESETS[item.id];
+                {allTutorStorageStats
+                  .filter((item) => item.count > 0 || item.id === activeTutorId)
+                  .map((item) => {
+                  const p = getTutorDisplayMeta(item.id, bundles[item.id]);
                   const isCurrent = activeTutorId === item.id;
                   return (
                     <div
@@ -1972,8 +2159,8 @@ export function AssetFactoryView({
                 </p>
                 <p className="text-xs text-[#98A8BF] max-w-lg mx-auto leading-relaxed">
                   {bi(
-                    `Upload a Base Portrait, drop 18 viseme pictures, or extract all 18 frames from an 8-second video—everything auto-saves immediately to IndexedDB. If you previously uploaded images under ${TUTOR_PRESETS[activeTutorId === 'tutorA' ? 'tutorB' : 'tutorA'].shortLabel}, switch tutors above to view them.`,
-                    `上传基础人像、拖入 18 张口型图，或从 8 秒短视频中提取全部 18 帧，系统都会立即自动保存到 IndexedDB。如果您之前将素材上传到了 ${TUTOR_PRESETS[activeTutorId === 'tutorA' ? 'tutorB' : 'tutorA'].shortLabel}，请在上方切换导师查看。`
+                    `Upload a Base Portrait, drop 18 viseme pictures, or extract all 18 frames from an 8-second video—everything auto-saves immediately to IndexedDB. Switch between the 10 tutor slots above to inspect or edit other avatars.`,
+                    `上传基础人像、拖入 18 张口型图，或从 8 秒短视频中提取全部 18 帧，系统都会立即自动保存到 IndexedDB。你可以在上方 10 个槽位间切换查看或编辑其他虚拟外教。`
                   )}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">

@@ -7,12 +7,14 @@ import {
   CheckCircle2,
   Compass,
   Copy,
+  Download,
+  Eye,
   Film,
-  FolderArchive,
+  HardDrive,
   Headphones,
   HelpCircle,
   Image as ImageIcon,
-  Layers,
+  Users,
   Maximize2,
   MessageSquare,
   Mic,
@@ -255,65 +257,13 @@ export function HelpGuideView({
         '支持麦克风语音识别、键盘输入或 Yes/No 快捷按钮回答 Q1–Q5；AI 外教会给出地道复述反馈，并在你说出目标词时自动点亮右侧打卡清单。'
       ),
     },
-    factoryBase: {
-      id: 'factory-base',
-      src: '/help/help-factory-base.png',
-      tag: bi('ASSET FACTORY · STEP 01', '素材工坊 · 01 基础与动态底片'),
-      title: bi(
-        'Pictures Mode: Base Portrait, Living Video Base & Backup Bar',
-        '图片模式：基础人像、6–8 秒动态真人视频底片与本地备份栏'
-      ),
-      caption: bi(
-        'Manage Tutor A/B slots, copy Google Flow prompts, export/import ZIP or JSON backups, and optionally upload a silent breathing/blinking video base.',
-        '顶部支持切换外教 A/B、复制全套提示词与导出/导入 ZIP/JSON 备份；下方可上传静止基础人像（base.png）或 6–8 秒闭口微动真人视频底片。'
-      ),
-    },
-    factoryVisemes: {
-      id: 'factory-visemes',
-      src: '/help/help-factory-visemes.png',
-      tag: bi('ASSET FACTORY · STEP 02', '素材工坊 · 02 18 帧口型与批量导入'),
-      title: bi(
-        '18-Frame Viseme Prompts & Filename Auto-Match Upload',
-        '18 帧口型提示词（12/18 双模式）与文件名自动匹配批量上传'
-      ),
-      caption: bi(
-        'Switch between Natural Only (12 frames) and Full 18-frame mode, copy individual edit prompts, or multi-select V00.png–V10.png & BLINK.png to fill slots at once.',
-        '可选“纯自然对话 12 帧”或“清晰教学 + 自然双轨 18 帧”；支持多选上传 V00.png–V10.png、BLINK.png 及 *_natural.png 按文件名自动归位。'
-      ),
-    },
-    factoryRoi: {
-      id: 'factory-roi',
-      src: '/help/help-factory-roi.png',
-      tag: bi('ASSET FACTORY · STEP 03', '素材工坊 · 03 嘴部区域与 6 锚点'),
-      title: bi(
-        'Interactive Mouth ROI Box, 6 Lip Landmarks & Reference Guide',
-        '嘴部区域框（ROI）、6 个唇部锚点标定与标准图示'
-      ),
-      caption: bi(
-        'Drag the blue mouth bounding box and 6 lip anchors (philtrum, upper/lower lip, left/right corners, chin) with zoom & onion-skin overlay for crisp alignment.',
-        '提供标准示意图与交互式标定画布，可拖动蓝色嘴部区域框与 6 个唇部锚点，并开启放大镜与半透明洋葱皮叠图消除拼接缝隙。'
-      ),
-    },
-    factoryVideo: {
-      id: 'factory-video',
-      src: '/help/help-factory-video.png',
-      tag: bi('ASSET FACTORY · 8S VIDEO MODE', '素材工坊 · 8 秒短视频模式'),
-      title: bi(
-        '8-Second Calibration Video Prompt & Automatic Frame Extractor',
-        '8 秒校准短视频提示词与 AI 语音自动抽帧微调'
-      ),
-      caption: bi(
-        'Generate one 8-second slow calibration clip in Google Flow, upload the .mp4/.webm, let your configured multimodal LLM locate every viseme timestamp, fine-tune ±33ms, and save all 19 frames.',
-        '复制定制的 8 秒慢速校准台词视频提示词生成单段视频并上传，系统将调用你配置的后台 LLM 自动识别每个音素对应时间点并截取 19 帧（支持 ±33ms 微调与片段试听）。'
-      ),
-    },
   };
 
   const navSections = [
     {id: 'sec-overview', label: bi('Overview & Tabs', '核心作用与顶部导航')},
     {id: 'sec-live-stage', label: bi('Live Tutor & Drawers', '实时外教与双抽屉')},
     {id: 'sec-practice', label: bi('3-Stage .md Study', '资料口语训练 3 阶段')},
-    {id: 'sec-factory', label: bi('Asset Factory', '素材工坊（图/视频）')},
+    {id: 'sec-tutors', label: bi('Choose Tutor', '选择与安装外教')},
     {id: 'sec-workflows', label: bi('Quick Workflows', '典型操作步骤')},
     {id: 'sec-local-tts', label: bi('Models, LLM & Kokoro TTS', '模型、LLM 与本地语音配置')},
   ];
@@ -345,8 +295,8 @@ export function HelpGuideView({
             </h1>
             <p className="text-sm text-[#98A8BF] leading-relaxed">
               {bi(
-                'Digital Human Tutor is a real-time 2.5D interactive English speaking studio. It combines zero-latency browser-side mouth animation (30 FPS phoneme-to-viseme blending + head micro-motion or optional real-video breathing loop) with your own configured backend LLM (OpenAI-compatible, DeepSeek, Ollama, or Gemini) and dual voice engines (Browser Built-in TTS or Local TTS), 3-stage Markdown study review, and an Asset Factory to author custom digital tutors.',
-                '「数字人英语外教」是一个将本地实时口型驱动与 AI 口语教学闭环结合的交互式英语口语练习平台。前端以 30 FPS 将英文音素实时合成为自然嘴型动作（支持静态高清图、6–8 秒真人微动视频底片，以及内置零素材演示角色），后端对接由你自主配置的 LLM 大模型（OpenAI 兼容接口、DeepSeek、Ollama 或 Gemini）与双档语音引擎（浏览器自带 TTS / 本地 TTS），帮助你完成“盲听输入 → 语块跟读测分 → 自由对练打卡”的完整训练，也能在「素材工坊」里定制专属外教数字人。'
+                'Digital Human Tutor is a real-time 2.5D interactive English speaking studio. It combines responsive browser-side mouth animation (phoneme-to-viseme blending + head micro-motion or optional real-video breathing loop) with your own configured backend LLM (OpenAI-compatible, DeepSeek, Ollama, or Gemini) and dual voice engines (Browser Built-in TTS or Local TTS), 3-stage Markdown study review, and a Virtual Tutor Gallery where you can preview and save your favorite teachers locally.',
+                '「数字人英语外教」是一个将本地实时口型驱动与 AI 口语教学闭环结合的交互式英语口语练习平台。前端实时将英文音素合成为自然嘴型动作（支持高清人像与 6–8 秒真人微动视频底片），后端对接由你自主配置的 LLM 大模型（OpenAI 兼容接口、DeepSeek、Ollama 或 Gemini）与双档语音引擎（浏览器自带 TTS / 本地 TTS），帮助你完成“盲听输入 → 语块跟读测分 → 自由对练打卡”的完整训练，并可在「选择外教」页面自由预览和安装喜欢的虚拟外教。'
               )}
             </p>
           </div>
@@ -365,8 +315,8 @@ export function HelpGuideView({
               onClick={onOpenAssetFactory}
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#0B0F17] hover:bg-[#192232] border border-[#233045] text-[#E8EEF7] text-xs font-medium transition-colors whitespace-nowrap"
             >
-              <Layers className="w-3.5 h-3.5 text-[#0EA5E9]" />
-              {bi('Open Asset Factory', '进入素材工坊')}
+              <Users className="w-3.5 h-3.5 text-[#0EA5E9]" />
+              {bi('Choose Virtual Tutor', '选择虚拟外教')}
             </button>
           </div>
         </div>
@@ -401,13 +351,13 @@ export function HelpGuideView({
 
           <div className="bg-[#0B0F17] border border-[#1B2536] rounded-xl p-4 space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#34D399]">
-              <Film className="w-4 h-4 shrink-0" />
-              {bi('Custom Avatar & Living Video Rig', '双模式定制外教数字人')}
+              <Users className="w-4 h-4 shrink-0" />
+              {bi('Virtual Tutor Gallery & Local Cache', '虚拟外教库与本地离线缓存')}
             </div>
             <p className="text-xs text-[#98A8BF] leading-relaxed">
               {bi(
-                'Build Tutor A/B locally via 12/18 viseme images or one 8s Google Flow video, add a real 6–8s breathing/blinking video base, and back up as portable ZIP.',
-                '支持图片逐帧（12/18 帧）或 8 秒校准短视频一键抽帧，并可叠加 6–8 秒真人微动底片；所有素材保存在本地浏览器并支持 ZIP 导出。'
+                'Browse published virtual tutors, preview live lip-sync and voice before installing, and save your favorites to browser IndexedDB for instant offline-ready practice.',
+                '在「选择外教」页浏览已发布的虚拟外教，先在线预览语音与实时口型效果，满意后一键保存到本地浏览器（IndexedDB），随时秒开切换。'
               )}
             </p>
           </div>
@@ -449,8 +399,8 @@ export function HelpGuideView({
           </h2>
           <p className="text-xs sm:text-sm text-[#98A8BF] leading-relaxed">
             {bi(
-              'The sticky header stays visible everywhere in the app so you can switch tutors, toggle UI language, open authoring tools, or test lip-sync at any moment.',
-              '顶部导航栏在所有页面保持固定，随时切换主工作区、外教角色、中英文界面或一键测试数字人口型。'
+              'The sticky header stays visible everywhere in the app so you can switch between Live Tutor and the Tutor Gallery, toggle UI language, open Help, or test lip-sync at any moment.',
+              '顶部导航栏在所有页面保持固定，随时在「实时外教」「选择外教」「帮助」和中英文界面之间切换，或一键测试数字人口型。'
             )}
           </p>
         </div>
@@ -472,31 +422,19 @@ export function HelpGuideView({
 
               <div className="border-t border-[#1B2536] pt-2.5">
                 <div className="font-semibold text-[#E8EEF7]">
-                  {bi('2. Asset Factory (素材工坊)', '2. 素材工坊（角色制作）')}
+                  {bi('2. Choose Tutor (选择外教)', '2. 选择外教（外教库与本地安装）')}
                 </div>
                 <p className="text-[#98A8BF] mt-0.5 leading-relaxed">
                   {bi(
-                    'Author custom 2.5D tutors via static viseme images, an 8s calibration video, or a living breathing video base, plus ROI/landmark tuning and ZIP backup.',
-                    '用于定制外教 A / B 的数字人形象：提供 Google Flow 提示词、18 帧图片批量导入、8 秒视频自动抽帧、嘴部锚点对齐及 ZIP/JSON 导出备份。'
+                    'Browse all published virtual teachers, preview their live lip-sync and voice in a modal, and install your favorites to browser local storage for instant switching.',
+                    '浏览所有已发布的虚拟外教形象，支持弹窗实时预览口型与试听语音；满意后点击「存到本地」即可持久化保存在浏览器中随时切换。'
                   )}
                 </p>
               </div>
 
               <div className="border-t border-[#1B2536] pt-2.5">
                 <div className="font-semibold text-[#E8EEF7]">
-                  {bi('3. Tutor A / Tutor B (外教 A / 外教 B)', '3. 外教 A / 外教 B')}
-                </div>
-                <p className="text-[#98A8BF] mt-0.5 leading-relaxed">
-                  {bi(
-                    'Switch between Tutor A (Claire, female) and Tutor B (David, male). Each slot stores its own independent uploaded bundle and configurable Network/Local TTS voice ID.',
-                    '快速切换外教 A（Claire · 女）与外教 B（David · 男），两套角色各自独立保存本地素材，并可在配置抽屉中分别指定网络/本地 TTS 音色。'
-                  )}
-                </p>
-              </div>
-
-              <div className="border-t border-[#1B2536] pt-2.5">
-                <div className="font-semibold text-[#E8EEF7]">
-                  {bi('4. Help & EN/中文 Toggle', '4. 帮助 & EN / 中文语言切换')}
+                  {bi('3. Help & EN/中文 Toggle', '3. 帮助 & EN / 中文语言切换')}
                 </div>
                 <p className="text-[#98A8BF] mt-0.5 leading-relaxed">
                   {bi(
@@ -508,7 +446,7 @@ export function HelpGuideView({
 
               <div className="border-t border-[#1B2536] pt-2.5">
                 <div className="font-semibold text-[#38BDF8]">
-                  {bi('5. Test Lip-Sync (测试口型)', '5. 测试口型（右上角快捷按钮）')}
+                  {bi('4. Test Lip-Sync (测试口型)', '4. 测试口型（右上角快捷按钮）')}
                 </div>
                 <p className="text-[#98A8BF] mt-0.5 leading-relaxed">
                   {bi(
@@ -551,12 +489,12 @@ export function HelpGuideView({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
           <div className="bg-[#0B0F17] border border-[#1B2536] rounded-xl p-3.5 space-y-1">
             <div className="font-semibold text-[#E8EEF7]">
-              {bi('Demo Rig vs Uploaded Assets', '演示模式 / 自定义素材 / 动态底片')}
+              {bi('Tutor Switcher & Living Video', '外教快捷切换与动态底片')}
             </div>
             <p className="text-[#98A8BF] leading-relaxed">
               {bi(
-                'Use the built-in vector rig with zero uploads, or switch to your uploaded Google Flow assets and toggle the Living Video breathing base ON/OFF.',
-                '未上传素材时默认启用零配置内置演示角色；上传自定义素材后可切换为真人图像，并按需开启或关闭「动态底片」。'
+                'Switch between your locally installed virtual tutors right above the canvas, toggle Living Video ON/OFF, or click "+ More Tutors" to install new ones.',
+                '画布上方可一键切换已安装到本地的虚拟外教、开关「动态底片」或演示模式，点击「+ 选择外教」可随时去外教库添加新老师。'
               )}
             </p>
           </div>
@@ -758,173 +696,91 @@ export function HelpGuideView({
         </div>
       </section>
 
-      {/* Section 4: Asset Factory (Pictures Mode + 8s Video Mode) */}
+      {/* Section 4: Choose Tutor (Virtual Tutor Gallery & Local Storage) */}
       <section
-        id="sec-factory"
+        id="sec-tutors"
         className="bg-[#131A26] border border-[#233045] rounded-2xl p-6 space-y-6 scroll-mt-24"
       >
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-mono text-[#38BDF8]">
-            {bi('04 · ASSET FACTORY — CUSTOM DIGITAL HUMANS', '04 · 素材工坊 — 打造自定义外教形象')}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="space-y-1.5 max-w-3xl">
+            <div className="text-[11px] font-mono text-[#38BDF8]">
+              {bi('04 · CHOOSE TUTOR — VIRTUAL TUTOR GALLERY', '04 · 选择外教 — 虚拟外教浏览、预览与本地安装')}
+            </div>
+            <h2 className="text-xl font-bold text-[#E8EEF7] font-display">
+              {bi(
+                'How to Preview, Install & Manage Virtual English Tutors',
+                '如何挑选、预览并保存你喜欢的虚拟外教到本地浏览器'
+              )}
+            </h2>
+            <p className="text-xs sm:text-sm text-[#98A8BF] leading-relaxed">
+              {bi(
+                'No complex asset authoring required. Open the "Choose Tutor" page to browse curated virtual teachers, test their live voice and lip-sync in a preview modal, and save your favorites into your browser’s IndexedDB for instant offline-ready use.',
+                '无需繁琐的素材制作操作。进入顶部「选择外教」页面即可浏览已发布的虚拟外教，先在线预览语音与实时口型动画，满意后再一键安装保存到当前浏览器的本地存储（IndexedDB）中。'
+              )}
+            </p>
           </div>
-          <h2 className="text-xl font-bold text-[#E8EEF7] font-display">
-            {bi(
-              'Two Authoring Workflows: Pictures Mode & 8-Second Short Video Mode',
-              '两种素材制作方式：图片逐帧模式 与 8 秒短视频模式'
-            )}
-          </h2>
-          <p className="text-xs sm:text-sm text-[#98A8BF] leading-relaxed">
-            {bi(
-              'Every change auto-saves directly into browser IndexedDB. Use the top bar to copy all prompts, export a complete ZIP (manifest.json + all PNGs + living base video), or restore a previously exported ZIP/JSON bundle.',
-              '工坊内所有操作都会自动保存到浏览器本地 IndexedDB（支持申请持久化防清理），也可随时导出/导入标准 .zip 或 .json 备份包，方便多设备迁移或保存多套外教形象。'
-            )}
-          </p>
+
+          <button
+            type="button"
+            onClick={onOpenAssetFactory}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#0EA5E9] hover:bg-[#38BDF8] text-[#0B0F17] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            {bi('Open Choose Tutor', '前往选择外教')}
+          </button>
         </div>
 
-        {/* Pictures Mode Steps 01 - 04 */}
-        <div className="bg-[#0B0F17] border border-[#1B2536] rounded-xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-[#E8EEF7] flex items-center gap-2">
-              <ImageIcon className="w-4 h-4 text-[#0EA5E9]" />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+          <div className="bg-[#0B0F17] border border-[#1B2536] rounded-xl p-4 space-y-2">
+            <div className="flex items-center gap-2 font-semibold text-[#38BDF8]">
+              <Users className="w-4 h-4 shrink-0" />
+              {bi('01. Browse & Filter Gallery', '01. 浏览与筛选外教库')}
+            </div>
+            <p className="text-[#98A8BF] leading-relaxed">
               {bi(
-                'Mode A · From Pictures (4 Sub-Tabs)',
-                '方式一 · 图片模式（包含 4 个子步骤）'
+                'View each tutor’s portrait, gender & age, accent style, short bio, tags, and whether a Living Video breathing loop is included. Filter between "All" and "Saved Locally".',
+                '每张外教卡片清晰展示头像、性别与年龄、口音风格、简介标签以及是否带「动态底片」，顶部支持在「全部外教」与「本地已保存」之间筛选。'
               )}
-            </h3>
-            <span className="text-[11px] font-mono text-[#6C7C94]">
-              {bi(
-                'Recommended for crisp studio mouth shapes + optional living video loop',
-                '适合逐张精修口型，支持 12 帧精简或 18 帧双轨'
-              )}
-            </span>
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <div className="bg-[#131A26] border border-[#233045] rounded-lg p-3 space-y-1">
-              <div className="font-semibold text-[#38BDF8]">
-                {bi('01. Base & Living Video', '01. 基础人像与动态底片')}
-              </div>
-              <p className="text-[#98A8BF] leading-relaxed">
-                {bi(
-                  'Upload & lock base.png (center-cropped to 1024×1024). Optionally upload a 6–8s silent Google Flow breathing/blinking video; the engine auto-tracks head motion & scale.',
-                  '生成并锁定 base.png（自动居中裁切最高 1024×1024）；还可叠加上传 6–8 秒闭口自然微动视频作为「动态真人底片」，系统自动对齐头动与比例缩放。'
-                )}
-              </p>
+          <div className="bg-[#0B0F17] border border-[#1B2536] rounded-xl p-4 space-y-2">
+            <div className="flex items-center gap-2 font-semibold text-[#F59E0B]">
+              <Eye className="w-4 h-4 shrink-0" />
+              {bi('02. Live Voice & Lip-Sync Preview', '02. 在线实时预览与试听')}
             </div>
-
-            <div className="bg-[#131A26] border border-[#233045] rounded-lg p-3 space-y-1">
-              <div className="font-semibold text-[#38BDF8]">
-                {bi('02. 18 Viseme Slots', '02. 18 帧口型与批量上传')}
-              </div>
-              <p className="text-[#98A8BF] leading-relaxed">
-                {bi(
-                  'Pick Natural Only (12 frames) or Teaching + Natural (18 frames). Bulk-select files named V00.png–V10.png, BLINK.png, V02_natural.png… to auto-match slots.',
-                  '可选「纯自然对话 12 帧」或「18 帧双轨」。多选上传命名为 V00.png–V10.png、BLINK.png 及 *_natural.png 的图片即可按文件名一键自动填入槽位。'
-                )}
-              </p>
-            </div>
-
-            <div className="bg-[#131A26] border border-[#233045] rounded-lg p-3 space-y-1">
-              <div className="font-semibold text-[#38BDF8]">
-                {bi('03. Mouth ROI & 6 Anchors', '03. 嘴部区域、锚点与缓存')}
-              </div>
-              <p className="text-[#98A8BF] leading-relaxed">
-                {bi(
-                  'Align the 200×160 blue mouth box (right under nose, slightly past chin) and 6 lip anchors using Zoom & Onion-Skin comparison.',
-                  '参考标准示意图调整蓝色嘴部裁剪框（顶边紧贴鼻底、底边略超下巴）与 6 个唇部锚点，支持局部放大与半透明洋葱皮叠图对位。'
-                )}
-              </p>
-            </div>
-
-            <div className="bg-[#131A26] border border-[#233045] rounded-lg p-3 space-y-1">
-              <div className="font-semibold text-[#38BDF8]">
-                {bi('04. Saved Local Files', '04. 已保存本地文件')}
-              </div>
-              <p className="text-[#98A8BF] leading-relaxed">
-                {bi(
-                  'Inspect IndexedDB quota, request persistent storage protection, preview/download individual PNGs, or clear a tutor slot.',
-                  '查看当前浏览器 IndexedDB 空间占用、开启持久化防清理保护、逐张预览/下载素材或重置指定外教。'
-                )}
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-1">
-            <ScreenshotFrame
-              item={screenshots.factoryBase}
-              onZoom={setZoomedItem}
-              zoomLabel={bi('Zoom', '放大查看')}
-            />
-            <ScreenshotFrame
-              item={screenshots.factoryVisemes}
-              onZoom={setZoomedItem}
-              zoomLabel={bi('Zoom', '放大查看')}
-            />
-            <ScreenshotFrame
-              item={screenshots.factoryRoi}
-              onZoom={setZoomedItem}
-              zoomLabel={bi('Zoom', '放大查看')}
-            />
-          </div>
-        </div>
-
-        {/* 8-Second Short Video Mode */}
-        <div className="bg-[#0B0F17] border border-[#1B2536] rounded-xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-[#E8EEF7] flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#F59E0B]" />
+            <p className="text-[#98A8BF] leading-relaxed">
               {bi(
-                'Mode B · From Short Video (8s) (3 Sub-Tabs)',
-                '方式二 · 8 秒短视频模式（包含 3 个子步骤）'
+                'Click "Preview" on any card to open the interactive preview modal. Watch natural blinking and tap "Play Voice & Lip-Sync Preview" to audition the tutor before saving.',
+                '点击卡片上的「预览效果」打开实时演播弹窗，点击「试听语音与口型动画」即可现场听声音、看口型，先验货再决定是否安装。'
               )}
-            </h3>
-            <span className="text-[11px] font-mono text-[#6C7C94]">
-              {bi(
-                'One 8s Google Flow clip → AI extracts Base + all 18 visemes automatically',
-                '只需在 Google Flow 生成 1 段 8 秒视频，AI 自动按音素截取 19 帧'
-              )}
-            </span>
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div className="lg:col-span-5 space-y-3 text-xs">
-              <div className="bg-[#131A26] border border-[#233045] rounded-lg p-3.5 space-y-1.5">
-                <div className="font-semibold text-[#F59E0B]">
-                  {bi(
-                    '01. 8s Video Prompt & AI Audio Extractor',
-                    '01. 8 秒视频提示词与语音自动抽帧'
-                  )}
-                </div>
-                <p className="text-[#98A8BF] leading-relaxed">
-                  {bi(
-                    'Copy the strict tripod-locked Google Flow video prompt with the 11-word calibration script ("Please think: five fresh blue shoes, very smooth, calm and light."). Upload the ~8s MP4/WEBM, and your configured multimodal LLM locates the exact millisecond of every phoneme.',
-                    '复制内置的三脚架锁定版 Google Flow 视频提示词（含 0.8s 静音片头 + 11 词全音素慢速校准句），生成并上传约 8 秒视频后，你配置的后台多模态 LLM 会自动听音定位每个口型对应的时间戳。'
-                  )}
-                </p>
-              </div>
-              <div className="bg-[#131A26] border border-[#233045] rounded-lg p-3.5 space-y-1.5">
-                <div className="font-semibold text-[#E8EEF7]">
-                  {bi(
-                    'Fine-Tune ±33ms, Audition & Apply',
-                    '支持 ±33ms 逐帧微调与一键写入'
-                  )}
-                </div>
-                <p className="text-[#98A8BF] leading-relaxed">
-                  {bi(
-                    'Review all 19 captured frames (BASE + 12 core + 6 natural key frames), nudge timing by ±1 frame (33ms), play back the short audio snippet at any slot, then click Apply to fill the tutor bundle.',
-                    '在结果网格中预览提取出的 19 帧图像，可对任意槽位做 ±33ms 单帧微调并试听片段语音，确认满意后一键写入素材库，再进入「02. 嘴部区域与锚点」微调即可使用。'
-                  )}
-                </p>
-              </div>
+          <div className="bg-[#0B0F17] border border-[#1B2536] rounded-xl p-4 space-y-2">
+            <div className="flex items-center gap-2 font-semibold text-[#34D399]">
+              <Download className="w-4 h-4 shrink-0" />
+              {bi('03. Save to Local Browser Storage', '03. 一键保存到本地浏览器')}
             </div>
+            <p className="text-[#98A8BF] leading-relaxed">
+              {bi(
+                'Click "Install" (or "Save to Local Browser & Use" in the preview modal) to download the portrait, viseme frames, and video into IndexedDB with a live progress bar.',
+                '满意后点击「存到本地」或弹窗里的「满意，保存到本地浏览器并使用」，系统会带进度条将底图、口型帧和动态视频完整缓存到本地 IndexedDB。'
+              )}
+            </p>
+          </div>
 
-            <div className="lg:col-span-7">
-              <ScreenshotFrame
-                item={screenshots.factoryVideo}
-                onZoom={setZoomedItem}
-                zoomLabel={bi('Zoom', '放大查看')}
-              />
+          <div className="bg-[#0B0F17] border border-[#1B2536] rounded-xl p-4 space-y-2">
+            <div className="flex items-center gap-2 font-semibold text-[#E8EEF7]">
+              <HardDrive className="w-4 h-4 shrink-0 text-[#0EA5E9]" />
+              {bi('04. Switch & Manage Cache', '04. 随时切换与清理缓存')}
             </div>
+            <p className="text-[#98A8BF] leading-relaxed">
+              {bi(
+                'Installed tutors appear in the Live Tutor quick-switcher bar for one-click switching. You can also check total browser usage or click "Remove Local Copy" anytime.',
+                '安装后的外教会自动出现在「实时外教」顶部的快捷切换栏中随时切换；页面右上角显示本地占用空间，也可随时点击「移除本地缓存」释放容量。'
+              )}
+            </p>
           </div>
         </div>
       </section>
@@ -1026,26 +882,26 @@ export function HelpGuideView({
           <div className="bg-[#0B0F17] border border-[#1B2536] rounded-xl p-5 flex flex-col justify-between gap-4">
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-sm font-semibold text-[#F59E0B]">
-                <FolderArchive className="w-4 h-4 shrink-0" />
-                {bi('Path C · Custom Avatar & ZIP Backup', '路径 C · 定制专属数字人外教')}
+                <Users className="w-4 h-4 shrink-0" />
+                {bi('Path C · Preview & Install Tutors', '路径 C · 挑选并安装喜欢的虚拟外教')}
               </div>
               <ol className="space-y-2 text-[#98A8BF] leading-relaxed list-decimal pl-4">
                 <li>
                   {bi(
-                    'Open Asset Factory, pick Tutor A or B, and choose Pictures Mode (12/18 visemes) or 8s Short Video Mode.',
-                    '打开「素材工坊」选定外教 A/B，选择「图片模式」或「8 秒短视频模式」。'
+                    'Open the "Choose Tutor" tab to browse all published virtual English teachers.',
+                    '点击顶部「选择外教」页面，浏览所有已发布的虚拟英语外教。'
                   )}
                 </li>
                 <li>
                   {bi(
-                    'Generate portraits/clip in Google Flow using the built-in prompts, then batch-upload or extract frames (plus optional 6–8s breathing video base).',
-                    '使用内置提示词在 Google Flow 生成素材后，批量按文件名上传或自动抽帧（可叠加 6–8 秒真人微动底片）。'
+                    'Tap "Preview" on any tutor card to test their real-time lip-sync and voice greeting.',
+                    '点击任意外教卡片的「预览效果」，现场试听语音并观察口型同步表现。'
                   )}
                 </li>
                 <li>
                   {bi(
-                    'Verify mouth ROI + 6 anchors in Step 03, export a ZIP backup, and click "Go to Live Tutor" to talk with your new tutor.',
-                    '在「嘴部区域与锚点」对齐蓝框并点击「导出 ZIP」备份，然后回到「实时外教」即可开讲。'
+                    'Click "Save to Local Browser & Use" to cache the tutor in IndexedDB and jump straight into Live Tutor.',
+                    '满意后点击「保存到本地浏览器并使用」，即可永久缓存并直接进入「实时外教」开练。'
                   )}
                 </li>
               </ol>
@@ -1055,7 +911,7 @@ export function HelpGuideView({
               onClick={onOpenAssetFactory}
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F59E0B] hover:text-[#FBBF24] transition-colors"
             >
-              {bi('Go to Asset Factory', '前往素材工坊')}
+              {bi('Go to Choose Tutor', '前往选择外教')}
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

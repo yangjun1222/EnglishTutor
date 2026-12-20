@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "updatedAt": 1797754501064,
+  "tutors": [
+    {
+      "id": "tutorA",
+      "displayName": "Claire",
+      "shortLabel": "Tutor A · Female (32)",
+      "roleTitle": "Warm, articulate 32-year-old English pronunciation tutor",
+      "gender": "female",
+      "age": 32,
+      "accent": "General American",
+      "tags": [
+        "Pronunciation",
+        "Daily English",
+        "Warm"
+      ],
+      "greeting": "Hi there! I'm Claire. Ready to practice natural English pronunciation together?",
+      "published": true,
+      "avatarUrl": "/tutors/tutorA/base.webp",
+      "hasLivingVideo": true,
+      "visemeCount": 18,
+      "updatedAt": 1797748646055
+    },
+    {
+      "id": "tutorB",
+      "displayName": "David",
+      "shortLabel": "Tutor B · Male (34)",
+      "roleTitle": "Encouraging, clear-spoken 34-year-old English pronunciation tutor",
+      "gender": "male",
+      "age": 34,
+      "accent": "General American",
+      "tags": [
+        "Pronunciation",
+        "Business English",
+        "Clear"
+      ],
+      "greeting": "Hello! I'm David. Let's work on crisp pronunciation and confident speaking today.",
+      "published": true,
+      "avatarUrl": "/tutors/tutorB/base.webp",
+      "hasLivingVideo": true,
+      "visemeCount": 18,
+      "updatedAt": 1797748649948
+    },
+    {
+      "id": "tutorD",
+      "displayName": "John",
+      "shortLabel": "Tutor D · Male (38)",
+      "roleTitle": "Calm 38-year-old business English & presentation mentor",
+      "gender": "male",
+      "age": 38,
+      "accent": "General American",
+      "tags": [
+        "Pronunciation",
+        "Speaking"
+      ],
+      "greeting": "Hi there! I'm John. Ready to practice natural English pronunciation together?",
+      "published": true,
+      "avatarUrl": "/tutors/tutorD/base.webp",
+      "hasLivingVideo": true,
+      "visemeCount": 18,
+      "updatedAt": 1797754493288
+    }
+  ]
+}

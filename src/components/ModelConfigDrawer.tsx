@@ -1,3 +1,4 @@
+import {TUTOR_PRESETS} from '../data/tutorPresets';
 import React, {useEffect, useRef, useState} from 'react';
 import {
   AlertTriangle,
@@ -1323,7 +1324,7 @@ ${JSON.stringify(
     model: localTtsConfig.model || 'kokoro',
     input: 'Hello! Let us practice English together.',
     voice:
-      activeTutorId === 'tutorB'
+      (TUTOR_PRESETS[activeTutorId]?.gender ?? 'female') === 'male'
         ? localTtsConfig.voiceTutorB || 'am_michael'
         : localTtsConfig.voiceTutorA || 'af_heart',
     response_format: localTtsConfig.responseFormat,

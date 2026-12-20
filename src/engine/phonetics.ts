@@ -937,9 +937,9 @@ export function querySegmentAtTime(
   return null;
 }
 
-export const ANTICIPATION_OFFSET_MS = 22;
-export const TWO_TAP_DELTA_MS = 28;
-export const DEFAULT_CRISPNESS = 0.74;
+export const ANTICIPATION_OFFSET_MS = 38;
+export const TWO_TAP_DELTA_MS = 18;
+export const DEFAULT_CRISPNESS = 0.86;
 export const DEFAULT_ARTICULATION_INTENSITY = 0.75;
 
 /**

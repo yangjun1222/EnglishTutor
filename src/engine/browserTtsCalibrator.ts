@@ -1,3 +1,4 @@
+import {TUTOR_PRESETS} from '../data/tutorPresets';
 import {
   BrowserTtsConfig,
   BrowserTtsSyncCalibration,
@@ -221,7 +222,7 @@ export async function runBrowserTtsSyncCalibration(opts: {
     ).totalDurationMs;
 
     const preferredVoiceUri =
-      opts.tutorId === 'tutorB'
+      (TUTOR_PRESETS[opts.tutorId]?.gender ?? 'female') === 'male'
         ? opts.browserTtsConfig.voiceUriTutorB
         : opts.browserTtsConfig.voiceUriTutorA;
     const voices = synth.getVoices();

@@ -1,7 +1,7 @@
 {
   "id": "tutorB",
   "version": 1,
-  "updatedAt": 1797472585045,
+  "updatedAt": 1797748649948,
   "baseLocked": true,
   "basePlateFileName": "V00.jpg",
   "baseFile": "base.webp",
@@ -634,5 +634,20 @@
     ],
     "updatedAt": 1797333796006
   },
-  "livingVideoFile": "living.mp4"
+  "livingVideoFile": "living.mp4",
+  "profile": {
+    "displayName": "David",
+    "shortLabel": "Tutor B · Male (34)",
+    "roleTitle": "Encouraging, clear-spoken 34-year-old English pronunciation tutor",
+    "gender": "male",
+    "age": 34,
+    "accent": "General American",
+    "tags": [
+      "Pronunciation",
+      "Business English",
+      "Clear"
+    ],
+    "greeting": "Hello! I'm David. Let's work on crisp pronunciation and confident speaking today.",
+    "published": true
+  }
 }

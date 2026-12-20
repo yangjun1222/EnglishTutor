@@ -1,7 +1,7 @@
 {
   "id": "tutorA",
   "version": 1,
-  "updatedAt": 1797474975005,
+  "updatedAt": 1797748646055,
   "baseLocked": true,
   "basePlateFileName": "base.png (Frame 0 · Female_tutor_still.mp4)",
   "baseFile": "base.webp",
@@ -904,5 +904,20 @@
     ],
     "updatedAt": 1797329790691
   },
-  "livingVideoFile": "living.mp4"
+  "livingVideoFile": "living.mp4",
+  "profile": {
+    "displayName": "Claire",
+    "shortLabel": "Tutor A · Female (32)",
+    "roleTitle": "Warm, articulate 32-year-old English pronunciation tutor",
+    "gender": "female",
+    "age": 32,
+    "accent": "General American",
+    "tags": [
+      "Pronunciation",
+      "Daily English",
+      "Warm"
+    ],
+    "greeting": "Hi there! I'm Claire. Ready to practice natural English pronunciation together?",
+    "published": true
+  }
 }

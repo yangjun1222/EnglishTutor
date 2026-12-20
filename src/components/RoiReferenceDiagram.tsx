@@ -21,8 +21,8 @@ interface ExampleSpec {
   };
 }
 
-const EXAMPLE_SPECS: Record<TutorId, ExampleSpec> = {
-  tutorA: {
+const EXAMPLE_SPECS: Record<'female' | 'male', ExampleSpec> = {
+  female: {
     roi: {x: 188, y: 236, width: 136, height: 96, feather: 14},
     zoomCrop: {x: 156, y: 186, size: 200},
     dots: {
@@ -34,7 +34,7 @@ const EXAMPLE_SPECS: Record<TutorId, ExampleSpec> = {
       chin: {x: 256, y: 313},
     },
   },
-  tutorB: {
+  male: {
     roi: {x: 192, y: 208, width: 128, height: 90, feather: 14},
     zoomCrop: {x: 160, y: 160, size: 192},
     dots: {
@@ -51,7 +51,7 @@ const EXAMPLE_SPECS: Record<TutorId, ExampleSpec> = {
 export function RoiReferenceDiagram({tutorId}: RoiReferenceDiagramProps) {
   const {bi} = useLanguage();
   const preset = TUTOR_PRESETS[tutorId];
-  const spec = EXAMPLE_SPECS[tutorId];
+  const spec = EXAMPLE_SPECS[preset.gender];
 
   // Zoomed SVG layout: 580x320 canvas with a 264x264 square zoomed photo centered at x=158, y=28
   const photoX = 158;
