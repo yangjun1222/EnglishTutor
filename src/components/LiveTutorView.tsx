@@ -159,6 +159,7 @@ function getBrowserSpeechRecognitionCtor(): BrowserSpeechRecognitionConstructor 
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;
 }
 
+const LOCAL_TTS_PLAYBACK_CHUNK_CHARS = 120;
 
 function splitTextForLocalTts(rawText: string, maxChars = 280): string[] {
   const normalized = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 4000);
@@ -1433,10 +1434,11 @@ export function LiveTutorView({
           return;
         }
 
-        // Progressive first-chunk playback for long passages (e.g. Stage 1 Blind Listening):
-        // synthesize & play sentence chunk 1 immediately while sequentially pre-fetching remaining chunks
-        // in the background so local CPU TTS stays smooth with zero contention, then cache the stitched WAV.
-        const chunks = splitTextForLocalTts(text, 280);
+        // Progressive first-chunk playback: use smaller sentence-sized chunks so CPU TTS can start
+        // speaking after the first chunk, while remaining chunks are sequentially pre-fetched in
+        // the background. The lower threshold also helps normal conversational replies, not only
+        // long passages such as Stage 1 Blind Listening.
+        const chunks = splitTextForLocalTts(text, LOCAL_TTS_PLAYBACK_CHUNK_CHARS);
         if (chunks.length > 1) {
           type ChunkResult = {audioBase64: string; mimeType: string};
           const chunkResults: Array<ChunkResult | null> = new Array(chunks.length).fill(null);
