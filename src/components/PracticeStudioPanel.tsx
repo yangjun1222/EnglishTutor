@@ -25,10 +25,12 @@ import {
   Volume2,
   ZoomIn,
 } from 'lucide-react';
-import {
+import type {
+  HandsFreePausePreset,
   LlmModelConfig,
   PracticeMessage,
   PracticeStage,
+  SttMode,
   StudyLessonPlan,
   StudyTargetWord,
   TtsVoiceMode,
@@ -72,7 +74,7 @@ interface PracticeStudioPanelProps {
   activeTutorId: TutorId;
   ttsVoiceMode: TtsVoiceMode;
   llmConfig: LlmModelConfig;
-  onOpenModelConfig: (section: 'llm' | 'browser' | 'local') => void;
+  onOpenModelConfig: (section: 'llm' | 'browser' | 'local' | 'stt') => void;
   isSpeaking: boolean;
   closeUpMode: boolean;
   onToggleCloseUp: () => void;
@@ -87,6 +89,13 @@ interface PracticeStudioPanelProps {
   micDurationSec: number;
   micError: string | null;
   onDismissMicError: () => void;
+  sttMode: SttMode;
+  localSttModel: string;
+  silenceCountdownMs: number | null;
+  silenceCountdownTotalMs: number;
+  onStartMicrophone: (options?: {handsFree?: boolean; silenceTimeoutMs?: number}) => Promise<void>;
+  onStopAndSubmitMicrophone: () => void;
+  onRestartMicrophone: (options?: {handsFree?: boolean; silenceTimeoutMs?: number}) => Promise<void>;
   onToggleMicrophone: () => void;
   onCancelMicrophone: () => void;
   registerPracticeMicSubmit: (handler: ((spokenText: string) => void) | null) => void;
@@ -218,6 +227,13 @@ export function PracticeStudioPanel({
   micDurationSec,
   micError,
   onDismissMicError,
+  sttMode,
+  localSttModel,
+  silenceCountdownMs,
+  silenceCountdownTotalMs,
+  onStartMicrophone,
+  onStopAndSubmitMicrophone,
+  onRestartMicrophone,
   onToggleMicrophone,
   onCancelMicrophone,
   registerPracticeMicSubmit,
@@ -234,6 +250,32 @@ export function PracticeStudioPanel({
   const [isPreparing, setIsPreparing] = useState(false);
   const [prepError, setPrepError] = useState<string | null>(null);
   const [showUploaderOverlay, setShowUploaderOverlay] = useState(false);
+
+  // Stage 3: Hands-Free continuous voice loop state
+  const [handsFreeEnabled, setHandsFreeEnabled] = useState(false);
+  const [handsFreePausePreset, setHandsFreePausePreset] =
+    useState<HandsFreePausePreset>('standard');
+  const handsFreeEnabledRef = useRef(false);
+  const handsFreePausePresetRef = useRef<HandsFreePausePreset>('standard');
+  const handsFreeListenTimerRef = useRef<number | null>(null);
+  const activeStageRef = useRef<PracticeStage>('blind');
+  const showUploaderOverlayRef = useRef(false);
+
+  useEffect(() => {
+    handsFreeEnabledRef.current = handsFreeEnabled;
+  }, [handsFreeEnabled]);
+
+  useEffect(() => {
+    handsFreePausePresetRef.current = handsFreePausePreset;
+  }, [handsFreePausePreset]);
+
+  useEffect(() => {
+    activeStageRef.current = activeStage;
+  }, [activeStage]);
+
+  useEffect(() => {
+    showUploaderOverlayRef.current = showUploaderOverlay;
+  }, [showUploaderOverlay]);
 
   // Stage 1: Blind Listening state (hidden by default)
   const [showBlindText, setShowBlindText] = useState(false);
@@ -963,11 +1005,85 @@ export function PracticeStudioPanel({
   }, [speakChunkAtIndex]);
 
   // Stage 3: Ask a question from the 5-question list
+  const clearHandsFreeTimer = useCallback(() => {
+    if (handsFreeListenTimerRef.current !== null) {
+      window.clearTimeout(handsFreeListenTimerRef.current);
+      handsFreeListenTimerRef.current = null;
+    }
+  }, []);
+
+  const getEffectiveSilenceMs = useCallback((qIdx?: number): number => {
+    const presetMs =
+      handsFreePausePresetRef.current === 'fast'
+        ? 1200
+        : handsFreePausePresetRef.current === 'relaxed'
+          ? 3000
+          : 2000;
+    const currentLesson = lessonRef.current;
+    const idx = qIdx ?? questionIndexRef.current;
+    const q = currentLesson?.questions[idx];
+    if (q?.type === 'yes_no') {
+      return Math.min(presetMs, 1200);
+    }
+    return presetMs;
+  }, []);
+
+  const scheduleHandsFreeListen = useCallback(
+    (qIdx?: number) => {
+      clearHandsFreeTimer();
+      if (
+        !handsFreeEnabledRef.current ||
+        activeStageRef.current !== 'freestyle' ||
+        showUploaderOverlayRef.current ||
+        isReplyingRef.current
+      ) {
+        return;
+      }
+      // 400ms speaker reverb cooldown before auto-enabling mic
+      handsFreeListenTimerRef.current = window.setTimeout(() => {
+        handsFreeListenTimerRef.current = null;
+        if (
+          !handsFreeEnabledRef.current ||
+          activeStageRef.current !== 'freestyle' ||
+          showUploaderOverlayRef.current ||
+          isReplyingRef.current
+        ) {
+          return;
+        }
+        void onStartMicrophone({
+          handsFree: true,
+          silenceTimeoutMs: getEffectiveSilenceMs(qIdx),
+        });
+      }, 400);
+    },
+    [clearHandsFreeTimer, getEffectiveSilenceMs, onStartMicrophone]
+  );
+
+  // Clean up hands-free timer & mic on unmount or leaving Stage 3
+  useEffect(() => {
+    if (activeStage !== 'freestyle' || showUploaderOverlay) {
+      clearHandsFreeTimer();
+      if (handsFreeEnabledRef.current) {
+        handsFreeEnabledRef.current = false;
+        setHandsFreeEnabled(false);
+        onCancelMicrophone();
+      }
+    }
+  }, [activeStage, showUploaderOverlay, clearHandsFreeTimer, onCancelMicrophone]);
+
+  useEffect(() => {
+    return () => {
+      clearHandsFreeTimer();
+    };
+  }, [clearHandsFreeTimer]);
+
   const handleAskQuestion = useCallback(
     async (idx: number) => {
       const currentLesson = lessonRef.current;
       if (!currentLesson || !currentLesson.questions[idx]) return;
 
+      clearHandsFreeTimer();
+      onCancelMicrophone();
       stopAllStagePlayback();
       setQuestionIndex(idx);
       setReplyError(null);
@@ -999,9 +1115,19 @@ export function PracticeStudioPanel({
             )
           );
         },
+        onComplete: () => {
+          scheduleHandsFreeListen(idx);
+        },
       });
     },
-    [activeTutorId, speakLine, stopAllStagePlayback]
+    [
+      activeTutorId,
+      clearHandsFreeTimer,
+      onCancelMicrophone,
+      scheduleHandsFreeListen,
+      speakLine,
+      stopAllStagePlayback,
+    ]
   );
 
   // Stage 3: Submit learner spoken/typed response -> dynamic follow-up + Recasting + vocab check-in
@@ -1016,6 +1142,8 @@ export function PracticeStudioPanel({
       const answeredIdx = questionIndexRef.current;
       setPracticeInput('');
       setReplyError(null);
+      clearHandsFreeTimer();
+      onCancelMicrophone();
       onDismissMicError();
       setJustCheckedWords([]);
       stopAllStagePlayback();
@@ -1087,12 +1215,12 @@ export function PracticeStudioPanel({
           }
         }
 
+        let nextQIdx = answeredIdx;
         if (data.advanceQuestion) {
           setCompletedQuestions((prev) => ({...prev, [answeredIdx]: true}));
           if (answeredIdx + 1 < currentLesson.questions.length) {
-            setQuestionIndex(
-              Math.min(currentLesson.questions.length - 1, answeredIdx + 1)
-            );
+            nextQIdx = Math.min(currentLesson.questions.length - 1, answeredIdx + 1);
+            setQuestionIndex(nextQIdx);
           }
         }
 
@@ -1119,6 +1247,9 @@ export function PracticeStudioPanel({
               )
             );
           },
+          onComplete: () => {
+            scheduleHandsFreeListen(nextQIdx);
+          },
         });
       } catch (err) {
         setIsReplying(false);
@@ -1130,9 +1261,12 @@ export function PracticeStudioPanel({
     },
     [
       activeTutorId,
+      clearHandsFreeTimer,
+      onCancelMicrophone,
       onDismissMicError,
       preset.displayName,
       preset.roleTitle,
+      scheduleHandsFreeListen,
       speakLine,
       stopAllStagePlayback,
     ]
@@ -1183,9 +1317,52 @@ export function PracticeStudioPanel({
 
   const handleStageSwitch = (nextStage: PracticeStage) => {
     if (nextStage === activeStage) return;
+    clearHandsFreeTimer();
+    if (handsFreeEnabledRef.current) {
+      handsFreeEnabledRef.current = false;
+      setHandsFreeEnabled(false);
+      onCancelMicrophone();
+    }
     stopAllStagePlayback();
     setActiveStage(nextStage);
   };
+
+  const handleToggleHandsFree = useCallback(() => {
+    if (handsFreeEnabledRef.current) {
+      clearHandsFreeTimer();
+      handsFreeEnabledRef.current = false;
+      setHandsFreeEnabled(false);
+      onCancelMicrophone();
+      return;
+    }
+
+    onDismissMicError();
+    setReplyError(null);
+    handsFreeEnabledRef.current = true;
+    setHandsFreeEnabled(true);
+
+    if (practiceMessagesRef.current.length === 0) {
+      void handleAskQuestion(questionIndexRef.current);
+      return;
+    }
+
+    if (!isSpeaking && !isReplyingRef.current && !isRecording && !isTranscribing) {
+      void onStartMicrophone({
+        handsFree: true,
+        silenceTimeoutMs: getEffectiveSilenceMs(),
+      });
+    }
+  }, [
+    clearHandsFreeTimer,
+    getEffectiveSilenceMs,
+    handleAskQuestion,
+    isRecording,
+    isSpeaking,
+    isTranscribing,
+    onCancelMicrophone,
+    onDismissMicError,
+    onStartMicrophone,
+  ]);
 
   const usedWordCount = useMemo(
     () => (lesson ? lesson.target_words.filter((w) => w.used).length : 0),
@@ -2057,6 +2234,75 @@ export function PracticeStudioPanel({
                   </div>
                 </div>
               )}
+
+              {/* Hands-Free Automatic Voice Conversation Control Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={handleToggleHandsFree}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      handsFreeEnabled
+                        ? 'bg-[#10B981] hover:bg-[#34D399] text-[#0B0F17] shadow-sm shadow-[#10B981]/25'
+                        : 'bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/45 text-[#34D399]'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        handsFreeEnabled ? 'bg-[#0B0F17] animate-pulse' : 'bg-[#34D399]'
+                      }`}
+                    />
+                    {handsFreeEnabled
+                      ? bi('Hands-Free On (Click to Pause)', '自动语音对话中（点击暂停）')
+                      : bi('Start Hands-Free Voice', '开启自动语音对话')}
+                  </button>
+
+                  {/* Silence Pause Preset Selector */}
+                  <div className="inline-flex items-center gap-1 rounded-lg bg-[#0B0F17] border border-[#233045] p-0.5">
+                    <span className="px-1.5 text-[10px] text-[#6C7C94] whitespace-nowrap">
+                      {bi('Pause:', '停顿:')}
+                    </span>
+                    {(
+                      [
+                        {id: 'fast', label: bi('1.2s', '快 1.2s')},
+                        {id: 'standard', label: bi('2.0s', '标准 2.0s')},
+                        {id: 'relaxed', label: bi('3.0s', '宽松 3.0s')},
+                      ] as Array<{id: HandsFreePausePreset; label: string}>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setHandsFreePausePreset(opt.id)}
+                        className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
+                          handsFreePausePreset === opt.id
+                            ? 'bg-[#0EA5E9] text-[#0B0F17] font-semibold'
+                            : 'text-[#98A8BF] hover:text-[#E8EEF7]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Active STT Engine Indicator -> opens STT drawer */}
+                <button
+                  type="button"
+                  onClick={() => onOpenModelConfig('stt')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0B0F17] hover:bg-[#192232] border border-[#233045] text-[10px] font-mono text-[#98A8BF] hover:text-[#E8EEF7] transition-colors whitespace-nowrap"
+                  title={bi(
+                    'Click to switch between Browser STT (single language) and Local STT (mixed CN+EN)',
+                    '点击切换浏览器 STT（仅单语种）与本地 STT（支持中英混合）'
+                  )}
+                >
+                  <Mic className="w-3 h-3 text-[#A78BFA]" />
+                  <span>
+                    {sttMode === 'local'
+                      ? bi(`Local STT · ${localSttModel}`, `本地 STT · ${localSttModel}`)
+                      : bi('Browser STT · EN only', '浏览器 STT · 仅单语')}
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Scrollable Free-Practice Transcript */}
@@ -2250,50 +2496,113 @@ export function PracticeStudioPanel({
               </div>
             )}
 
-            {/* Live Mic Listening Banner with real-time audio volume bars */}
-            {(isRecording || isTranscribing || interimTranscript) && (
-              <div className="mx-4 mb-2 px-3.5 py-2 rounded-lg bg-[#10B981]/15 border border-[#10B981]/40 text-xs text-[#34D399] flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {isRecording && (
-                    <span className="inline-flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
-                      {[0.35, 0.7, 1, 0.65, 0.4].map((scale, idx) => (
-                        <span
-                          key={idx}
-                          className="w-1 rounded-full bg-[#34D399] transition-[height] duration-75"
-                          style={{
-                            height: `${Math.max(25, Math.round(Math.min(1, micLevel * scale + 0.12) * 100))}%`,
-                          }}
-                        />
-                      ))}
+            {/* Live Mic Listening & Hands-Free State Banner */}
+            {(handsFreeEnabled || isRecording || isTranscribing || interimTranscript) && (
+              <div className="mx-4 mb-2 px-3.5 py-2 rounded-lg bg-[#10B981]/15 border border-[#10B981]/40 text-xs text-[#34D399] space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {isRecording && (
+                      <span className="inline-flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
+                        {[0.35, 0.7, 1, 0.65, 0.4].map((scale, idx) => (
+                          <span
+                            key={idx}
+                            className="w-1 rounded-full bg-[#34D399] transition-[height] duration-75"
+                            style={{
+                              height: `${Math.max(25, Math.round(Math.min(1, micLevel * scale + 0.12) * 100))}%`,
+                            }}
+                          />
+                        ))}
+                      </span>
+                    )}
+                    <span className="truncate">
+                      {isTranscribing
+                        ? bi(
+                            sttMode === 'local'
+                              ? `Transcribing with ${localSttModel}...`
+                              : 'Transcribing your spoken answer...',
+                            sttMode === 'local'
+                              ? `正在通过本地 ${localSttModel} 识别语音...`
+                              : '正在识别你的语音回答...'
+                          )
+                        : isReplying
+                          ? bi('Tutor is thinking...', '老师思考中，麦克风已静音...')
+                          : isSpeaking && handsFreeEnabled
+                            ? bi(
+                                'Tutor is speaking (mic muted to prevent echo)...',
+                                '老师讲话中（麦克风已自动静音防回声，讲完自动倾听）...'
+                              )
+                            : isRecording && silenceCountdownMs !== null
+                              ? `${interimTranscript ? `“${interimTranscript}” · ` : ''}${bi(
+                                  `Auto-sending in ${(silenceCountdownMs / 1000).toFixed(1)}s — keep speaking to cancel`,
+                                  `${(silenceCountdownMs / 1000).toFixed(1)}s 后自动发送，继续说话可打断`
+                                )}`
+                              : interimTranscript
+                                ? `${bi('Heard', '听到')}: “${interimTranscript}”`
+                                : isRecording && handsFreeEnabled
+                                  ? bi(
+                                      `Listening (${micDurationSec}s) — speak naturally, pauses auto-send`,
+                                      `正在自动倾听 (${micDurationSec}s) — 直接开口说话，停顿后自动发送`
+                                    )
+                                  : isRecording
+                                    ? bi(
+                                        `Recording (${micDurationSec}s) — speak now (e.g. "Yes"), then click Send`,
+                                        `正在收音 (${micDurationSec}s) — 说完回答后点击“说完发送”`
+                                      )
+                                    : bi(
+                                        'Hands-free standby — waiting for next turn...',
+                                        '自动语音对话就绪 — 等待开启下一轮倾听...'
+                                      )}
                     </span>
+                  </div>
+                  {isRecording && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void onRestartMicrophone({
+                            handsFree: handsFreeEnabled,
+                            silenceTimeoutMs: getEffectiveSilenceMs(),
+                          })
+                        }
+                        className="px-2 py-0.5 rounded bg-[#0B0F17]/70 hover:bg-[#0B0F17] border border-[#233045] text-[#E8EEF7] whitespace-nowrap"
+                        title={bi('Clear and speak again', '清空当前内容重新说')}
+                      >
+                        {bi('Retry', '重说')}
+                      </button>
+                      {!handsFreeEnabled && (
+                        <button
+                          type="button"
+                          onClick={onCancelMicrophone}
+                          className="text-[#98A8BF] hover:text-[#E8EEF7] whitespace-nowrap"
+                        >
+                          {bi('Cancel', '取消')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={onStopAndSubmitMicrophone}
+                        className="px-2.5 py-0.5 rounded bg-[#10B981] text-[#0B0F17] font-semibold whitespace-nowrap"
+                      >
+                        {handsFreeEnabled
+                          ? bi('Send Now', '立即发送')
+                          : bi('Stop & Send', '说完发送')}
+                      </button>
+                    </div>
                   )}
-                  <span className="truncate">
-                    {isTranscribing
-                      ? bi('Transcribing your spoken answer...', '正在识别你的英语回答...')
-                      : interimTranscript
-                        ? `${bi('Heard', '听到')}: “${interimTranscript}”`
-                        : bi(
-                            `Recording (${micDurationSec}s) — speak now (e.g. "Yes"), then click Send`,
-                            `正在收音 (${micDurationSec}s) — 说完回答（如 "Yes"）后点击“说完发送”`
-                          )}
-                  </span>
                 </div>
-                {isRecording && (
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={onCancelMicrophone}
-                      className="text-[#98A8BF] hover:text-[#E8EEF7] whitespace-nowrap"
-                    >
-                      {bi('Cancel', '取消')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onToggleMicrophone}
-                      className="px-2.5 py-1 rounded bg-[#10B981] text-[#0B0F17] font-semibold whitespace-nowrap"
-                    >
-                      {bi('Stop & Send', '说完发送')}
-                    </button>
+
+                {/* Live Silence Auto-Submit Countdown Progress Bar */}
+                {isRecording && silenceCountdownMs !== null && silenceCountdownTotalMs > 0 && (
+                  <div className="h-1 w-full rounded-full bg-[#0B0F17]/80 overflow-hidden">
+                    <div
+                      className="h-full bg-[#34D399] transition-[width] duration-100 ease-linear"
+                      style={{
+                        width: `${Math.max(
+                          0,
+                          Math.min(100, (silenceCountdownMs / silenceCountdownTotalMs) * 100)
+                        )}%`,
+                      }}
+                    />
                   </div>
                 )}
               </div>

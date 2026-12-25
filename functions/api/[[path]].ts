@@ -1056,6 +1056,107 @@ export async function onRequest(context: PagesFunctionContext): Promise<Response
       }
     }
 
+    // 6. Local STT Proxy (OpenAI-compatible /v1/audio/transcriptions; loopback 127.0.0.1 should use Direct mode in browser)
+    if (pathname === '/api/local-stt/transcribe') {
+      const startedAt = Date.now();
+      const {
+        baseUrl = 'http://127.0.0.1:8000',
+        transcriptionPath = '/v1/audio/transcriptions',
+        model = 'SenseVoiceSmall',
+        language = 'auto',
+        apiKey = '',
+        audioBase64 = '',
+        mimeType = 'audio/webm',
+        fileName = 'speech.webm',
+      } = await readJsonBody<{
+        baseUrl?: string;
+        transcriptionPath?: string;
+        model?: string;
+        language?: string;
+        apiKey?: string;
+        audioBase64?: string;
+        mimeType?: string;
+        fileName?: string;
+      }>(request);
+
+      const cleanBase64 = String(audioBase64 || '').trim();
+      if (!cleanBase64) {
+        return jsonResponse({error: 'Audio payload is required for Local STT.'}, 400);
+      }
+
+      const targetUrl = resolveSafeEndpointUrl(
+        baseUrl,
+        transcriptionPath || '/v1/audio/transcriptions',
+        'Local STT',
+        env
+      );
+
+      const audioBytes = base64ToBytes(cleanBase64);
+      if (audioBytes.byteLength < 44) {
+        return jsonResponse({error: 'Audio payload is too short.'}, 400);
+      }
+
+      const formData = new FormData();
+      const blob = new Blob([audioBytes.buffer as ArrayBuffer], {type: mimeType || 'audio/webm'});
+      formData.append('file', blob, fileName || 'speech.webm');
+      formData.append('model', String(model || 'SenseVoiceSmall').trim() || 'SenseVoiceSmall');
+      formData.append('response_format', 'json');
+      const cleanLang = String(language || 'auto').trim().toLowerCase();
+      if (cleanLang && cleanLang !== 'auto') {
+        formData.append('language', cleanLang);
+      }
+
+      const headers: Record<string, string> = {};
+      const cleanKey = String(apiKey || '').trim();
+      if (cleanKey) {
+        headers.Authorization = `Bearer ${cleanKey}`;
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 45000);
+      try {
+        const upstream = await fetch(targetUrl, {
+          method: 'POST',
+          headers,
+          body: formData,
+          signal: controller.signal,
+        });
+
+        const rawRespText = await upstream.text();
+        if (!upstream.ok) {
+          return jsonResponse(
+            {
+              error: `Local STT returned HTTP ${upstream.status}: ${rawRespText.slice(0, 200) || upstream.statusText}`,
+              targetUrl,
+            },
+            upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502
+          );
+        }
+
+        let transcript = '';
+        try {
+          const parsed = JSON.parse(rawRespText) as {text?: string; transcript?: string};
+          transcript = String(parsed.text ?? parsed.transcript ?? '');
+        } catch {
+          transcript = rawRespText;
+        }
+
+        const cleanedText = transcript
+          .replace(/<\|[^|]+\|>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        return jsonResponse({
+          text: cleanedText,
+          rawText: transcript.trim(),
+          latencyMs: Date.now() - startedAt,
+          targetUrl,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     // 7. Video Frame Extraction Analyzer (inline up to 18 MB on Cloudflare edge)
     if (pathname === '/api/factory/analyze-video') {
       let headerLlmConfig: RequestLlmConfig | undefined;

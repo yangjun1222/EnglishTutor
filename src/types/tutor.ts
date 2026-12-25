@@ -339,6 +339,27 @@ export interface LocalTtsConfig {
   sendSpeedParam: boolean;
 }
 
+export type SttMode = 'browser' | 'local';
+
+export type LocalSttRoutingMode = 'auto' | 'direct' | 'proxy';
+
+export interface LocalSttConfig {
+  /** Base URL of local OpenAI-compatible STT server (e.g. http://127.0.0.1:8000) */
+  baseUrl: string;
+  /** Standard OpenAI transcription endpoint path (default: /v1/audio/transcriptions) */
+  transcriptionPath: string;
+  /** Model ID: defaults to SenseVoiceSmall; GPU users can set faster-whisper models */
+  model: string;
+  /** Language hint: 'auto' for mixed Chinese+English, or 'en' / 'zh' */
+  language: 'auto' | 'en' | 'zh';
+  /** Optional API key if endpoint requires Bearer auth */
+  apiKey: string;
+  /** Routing mode: auto | direct | proxy */
+  routingMode: LocalSttRoutingMode;
+}
+
+export type HandsFreePausePreset = 'fast' | 'standard' | 'relaxed';
+
 export interface RuntimeHudState {
   fps: number;
   audioClockMs: number;

@@ -18,12 +18,15 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import {
+import type {
   BrowserTtsConfig,
   LlmModelConfig,
   LlmProviderType,
+  LocalSttConfig,
+  LocalSttRoutingMode,
   LocalTtsConfig,
   LocalTtsRoutingMode,
+  SttMode,
   TtsVoiceMode,
   TutorId,
 } from '../types/tutor';
@@ -31,6 +34,7 @@ import {
   DEFAULT_BROWSER_TTS_CONFIG,
   DEFAULT_BROWSER_TTS_SYNC_CALIBRATION,
   DEFAULT_LLM_CONFIG,
+  DEFAULT_LOCAL_STT_CONFIG,
   DEFAULT_LOCAL_TTS_CONFIG,
   isBrowserTtsSupported,
   isLlmConfigured,
@@ -44,7 +48,7 @@ import {
 } from '../engine/browserTtsCalibrator';
 import {useLanguage} from '../i18n/LanguageContext';
 
-export type ModelDrawerSection = 'llm' | 'browser' | 'local';
+export type ModelDrawerSection = 'llm' | 'browser' | 'local' | 'stt';
 
 export interface AsyncTestStatus {
   state: 'idle' | 'testing' | 'ok' | 'error';
@@ -76,6 +80,13 @@ interface ModelConfigDrawerProps {
   onTestLocalTts: () => Promise<void>;
   localTtsTestStatus: AsyncTestStatus;
   discoveredLocalVoices: string[];
+  // Speech Recognition (STT) config
+  sttMode: SttMode;
+  onSelectSttMode: (mode: SttMode) => void;
+  localSttConfig: LocalSttConfig;
+  onUpdateLocalSttConfig: (patch: Partial<LocalSttConfig>) => void;
+  onTestLocalStt: () => Promise<void>;
+  localSttTestStatus: AsyncTestStatus;
 }
 
 export function ModelConfigDrawer({
@@ -99,6 +110,12 @@ export function ModelConfigDrawer({
   onTestLocalTts,
   localTtsTestStatus,
   discoveredLocalVoices,
+  sttMode,
+  onSelectSttMode,
+  localSttConfig,
+  onUpdateLocalSttConfig,
+  onTestLocalStt,
+  localSttTestStatus,
 }: ModelConfigDrawerProps) {
   const {bi} = useLanguage();
   const [activeTab, setActiveTab] = useState<'all' | ModelDrawerSection>('all');
@@ -106,7 +123,9 @@ export function ModelConfigDrawer({
     llm: true,
     browser: true,
     local: true,
+    stt: true,
   });
+  const [showSttKey, setShowSttKey] = useState(false);
   const [showLlmKey, setShowLlmKey] = useState(false);
   const [showLocalTtsContract, setShowLocalTtsContract] = useState(false);
   const [browserVoices, setBrowserVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -165,6 +184,7 @@ export function ModelConfigDrawer({
   const llmRef = useRef<HTMLDivElement | null>(null);
   const browserRef = useRef<HTMLDivElement | null>(null);
   const localRef = useRef<HTMLDivElement | null>(null);
+  const sttRef = useRef<HTMLDivElement | null>(null);
 
   const refreshBrowserVoices = () => {
     if (!isBrowserTtsSupported()) {
@@ -211,6 +231,7 @@ export function ModelConfigDrawer({
       llm: llmRef,
       browser: browserRef,
       local: localRef,
+      stt: sttRef,
     };
     const timer = window.setTimeout(() => {
       targetMap[focusSection].current?.scrollIntoView({
@@ -267,8 +288,12 @@ export function ModelConfigDrawer({
                 : bi('LLM: Not configured', 'LLM: 未配置')}
               {' · '}
               {ttsVoiceMode === 'local'
-                ? bi('Voice: Local TTS', '语音: 本地 TTS')
-                : bi('Voice: Browser TTS', '语音: 浏览器 TTS')}
+                ? bi('TTS: Local', '合成: 本地 TTS')
+                : bi('TTS: Browser', '合成: 浏览器 TTS')}
+              {' · '}
+              {sttMode === 'local'
+                ? bi(`STT: ${localSttConfig.model}`, `识别: ${localSttConfig.model}`)
+                : bi('STT: Browser', '识别: 浏览器')}
             </div>
           </div>
 
@@ -285,13 +310,14 @@ export function ModelConfigDrawer({
 
         {/* Section Filter Bar */}
         <div className="px-4 py-2.5 border-b border-[#1B2536] bg-[#0E141F] shrink-0">
-          <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[#0B0F17] border border-[#233045]">
+          <div className="grid grid-cols-5 gap-1 p-0.5 rounded-lg bg-[#0B0F17] border border-[#233045]">
             {(
               [
-                {id: 'all', label: bi('All (3)', '全部')},
-                {id: 'llm', label: bi('LLM', 'LLM 大模型')},
-                {id: 'browser', label: bi('Browser TTS', '浏览器 TTS')},
-                {id: 'local', label: bi('Local TTS', '本地 TTS')},
+                {id: 'all', label: bi('All', '全部')},
+                {id: 'llm', label: bi('LLM', '大模型')},
+                {id: 'browser', label: bi('Browser', '浏览器TTS')},
+                {id: 'local', label: bi('Local TTS', '本地TTS')},
+                {id: 'stt', label: bi('STT', '语音识别')},
               ] as Array<{id: 'all' | ModelDrawerSection; label: string}>
             ).map((tab) => (
               <button
@@ -1401,6 +1427,318 @@ ${JSON.stringify(
                           ? ` (+${discoveredLocalVoices.length - 12})`
                           : ''}
                       </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 4. SPEECH RECOGNITION (STT) CONFIGURATION */}
+          {showSection('stt') && (
+            <div
+              ref={sttRef}
+              className="rounded-xl bg-[#131A26] border border-[#233045] p-3.5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => toggleExpand('stt')}
+                  className="flex items-center gap-2 text-left min-w-0 group"
+                >
+                  <Mic className="w-4 h-4 text-[#A78BFA] shrink-0" />
+                  <span className="text-xs font-semibold text-[#E8EEF7] group-hover:text-[#C4B5FD] transition-colors truncate">
+                    {bi('Speech Recognition (STT)', '语音识别引擎（STT）')}
+                  </span>
+                  {activeTab === 'all' &&
+                    (expanded.stt ? (
+                      <ChevronUp className="w-3.5 h-3.5 text-[#6C7C94] shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 text-[#6C7C94] shrink-0" />
+                    ))}
+                </button>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-mono shrink-0 ${
+                    sttMode === 'local'
+                      ? 'bg-[#A78BFA]/15 text-[#C4B5FD] border border-[#A78BFA]/35'
+                      : 'bg-[#0EA5E9]/15 text-[#38BDF8] border border-[#0EA5E9]/35'
+                  }`}
+                >
+                  {sttMode === 'local'
+                    ? bi('Mixed CN+EN', '支持中英混合')
+                    : bi('Single Lang (EN)', '仅单语种')}
+                </span>
+              </div>
+
+              {(activeTab === 'stt' || expanded.stt) && (
+                <div className="space-y-3 pt-1">
+                  {/* Mode Switch: Browser STT vs Local STT */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSelectSttMode('browser')}
+                      className={`p-2.5 rounded-lg border text-left transition-colors ${
+                        sttMode === 'browser'
+                          ? 'bg-[#0EA5E9]/15 border-[#0EA5E9] text-[#E8EEF7]'
+                          : 'bg-[#0B0F17] border-[#233045] text-[#98A8BF] hover:border-[#334155]'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold flex items-center justify-between gap-1">
+                        <span>{bi('Browser STT', '浏览器自带 STT')}</span>
+                      </div>
+                      <div className="text-[10px] text-[#98A8BF] mt-1 leading-snug">
+                        {bi(
+                          'Zero setup, real-time captions. Single language only (en-US).',
+                          '免配置、实时字幕；仅支持单一语种（英文），不支持中英混合。'
+                        )}
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onSelectSttMode('local')}
+                      className={`p-2.5 rounded-lg border text-left transition-colors ${
+                        sttMode === 'local'
+                          ? 'bg-[#A78BFA]/15 border-[#A78BFA] text-[#E8EEF7]'
+                          : 'bg-[#0B0F17] border-[#233045] text-[#98A8BF] hover:border-[#334155]'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold flex items-center justify-between gap-1">
+                        <span>{bi('Local STT Model', '本地 STT 模型')}</span>
+                      </div>
+                      <div className="text-[10px] text-[#98A8BF] mt-1 leading-snug">
+                        {bi(
+                          'OpenAI /v1/audio/transcriptions. Supports mixed CN+EN.',
+                          '标准 OpenAI 协议，支持中英混合语种识别，首选 SenseVoiceSmall。'
+                        )}
+                      </div>
+                    </button>
+                  </div>
+
+                  <div className="px-2.5 py-2 rounded-lg bg-[#0B0F17] border border-[#1B2536] text-[10px] text-[#98A8BF] leading-relaxed">
+                    {bi(
+                      'Note: Only local STT models support mixed Chinese + English recognition; browser STT can only recognize one language at a time. Local STT uses the standard OpenAI /v1/audio/transcriptions protocol—SenseVoiceSmall is preferred for modest/CPU-only PCs, and faster-whisper is recommended if you have a discrete GPU.',
+                      '说明：仅本地 STT 模型支持中英混合语种识别，浏览器自带 STT 一次只能识别一种语言。本地 STT 统一按标准 OpenAI /v1/audio/transcriptions 协议发送请求；低配置/纯 CPU 电脑首选 SenseVoiceSmall，若有独立显卡也可配置 faster-whisper 模型。'
+                    )}
+                  </div>
+
+                  {/* Quick Model Presets */}
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-medium text-[#98A8BF]">
+                      {bi('Quick Presets', '常用本地模型预设')}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectSttMode('local');
+                          onUpdateLocalSttConfig({
+                            baseUrl: localSttConfig.baseUrl || DEFAULT_LOCAL_STT_CONFIG.baseUrl,
+                            transcriptionPath: '/v1/audio/transcriptions',
+                            model: 'SenseVoiceSmall',
+                            language: 'auto',
+                          });
+                        }}
+                        className={`px-2.5 py-1.5 rounded-md border text-left transition-colors ${
+                          localSttConfig.model === 'SenseVoiceSmall'
+                            ? 'bg-[#A78BFA]/15 border-[#A78BFA]/50 text-[#E8EEF7]'
+                            : 'bg-[#0B0F17] border-[#233045] text-[#98A8BF] hover:text-[#E8EEF7]'
+                        }`}
+                      >
+                        <div className="text-[11px] font-semibold">SenseVoiceSmall</div>
+                        <div className="text-[10px] text-[#6C7C94]">
+                          {bi('Preferred · CPU lightweight', '首选 · 纯CPU轻量中英混合')}
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectSttMode('local');
+                          onUpdateLocalSttConfig({
+                            baseUrl: localSttConfig.baseUrl || DEFAULT_LOCAL_STT_CONFIG.baseUrl,
+                            transcriptionPath: '/v1/audio/transcriptions',
+                            model: 'Systran/faster-whisper-large-v3-turbo',
+                            language: 'auto',
+                          });
+                        }}
+                        className={`px-2.5 py-1.5 rounded-md border text-left transition-colors ${
+                          localSttConfig.model.toLowerCase().includes('whisper')
+                            ? 'bg-[#A78BFA]/15 border-[#A78BFA]/50 text-[#E8EEF7]'
+                            : 'bg-[#0B0F17] border-[#233045] text-[#98A8BF] hover:text-[#E8EEF7]'
+                        }`}
+                      >
+                        <div className="text-[11px] font-semibold">faster-whisper</div>
+                        <div className="text-[10px] text-[#6C7C94]">
+                          {bi('Optional · Discrete GPU', '可选 · 独立显卡推荐')}
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Base URL & Endpoint Path */}
+                  <div className="grid grid-cols-1 gap-2.5">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-[#98A8BF]">
+                        {bi('Local STT Base URL', '本地 STT 服务地址')}
+                      </span>
+                      <input
+                        type="text"
+                        value={localSttConfig.baseUrl}
+                        onChange={(e) => onUpdateLocalSttConfig({baseUrl: e.target.value})}
+                        placeholder="http://127.0.0.1:8000"
+                        className="w-full h-8 px-2.5 rounded-md bg-[#0B0F17] border border-[#233045] focus:border-[#A78BFA] focus:outline-none text-xs font-mono text-[#E8EEF7]"
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] text-[#98A8BF]">
+                          {bi('Endpoint Path', '接口路径')}
+                        </span>
+                        <input
+                          type="text"
+                          value={localSttConfig.transcriptionPath}
+                          onChange={(e) =>
+                            onUpdateLocalSttConfig({transcriptionPath: e.target.value})
+                          }
+                          placeholder="/v1/audio/transcriptions"
+                          className="w-full h-8 px-2.5 rounded-md bg-[#0B0F17] border border-[#233045] focus:border-[#A78BFA] focus:outline-none text-xs font-mono text-[#E8EEF7]"
+                        />
+                      </label>
+
+                      <label className="block space-y-1">
+                        <span className="text-[11px] text-[#98A8BF]">
+                          {bi('Model Name', '模型名称')}
+                        </span>
+                        <input
+                          type="text"
+                          value={localSttConfig.model}
+                          onChange={(e) => onUpdateLocalSttConfig({model: e.target.value})}
+                          placeholder="SenseVoiceSmall"
+                          className="w-full h-8 px-2.5 rounded-md bg-[#0B0F17] border border-[#233045] focus:border-[#A78BFA] focus:outline-none text-xs font-mono text-[#E8EEF7]"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] text-[#98A8BF]">
+                          {bi('Recognition Language', '识别语言')}
+                        </span>
+                        <select
+                          value={localSttConfig.language}
+                          onChange={(e) =>
+                            onUpdateLocalSttConfig({
+                              language: e.target.value as LocalSttConfig['language'],
+                            })
+                          }
+                          className="w-full h-8 px-2 rounded-md bg-[#0B0F17] border border-[#233045] focus:border-[#A78BFA] focus:outline-none text-xs text-[#E8EEF7]"
+                        >
+                          <option value="auto">
+                            {bi('Auto (Mixed CN + EN)', '自动检测（支持中英混合）')}
+                          </option>
+                          <option value="en">{bi('English only (en)', '仅英语 (en)')}</option>
+                          <option value="zh">{bi('Chinese only (zh)', '仅中文 (zh)')}</option>
+                        </select>
+                      </label>
+
+                      <label className="block space-y-1">
+                        <span className="text-[11px] text-[#98A8BF]">
+                          {bi('Routing Mode', '请求链路')}
+                        </span>
+                        <select
+                          value={localSttConfig.routingMode}
+                          onChange={(e) =>
+                            onUpdateLocalSttConfig({
+                              routingMode: e.target.value as LocalSttRoutingMode,
+                            })
+                          }
+                          className="w-full h-8 px-2 rounded-md bg-[#0B0F17] border border-[#233045] focus:border-[#A78BFA] focus:outline-none text-xs text-[#E8EEF7]"
+                        >
+                          <option value="auto">{bi('Auto (Recommended)', '自动（推荐）')}</option>
+                          <option value="direct">{bi('Browser Direct', '浏览器直连')}</option>
+                          <option value="proxy">{bi('Backend Proxy', '后端代理')}</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-[#98A8BF]">
+                        {bi('API Key (Optional)', 'API Key（本地服务通常留空）')}
+                      </span>
+                      <div className="relative">
+                        <input
+                          type={showSttKey ? 'text' : 'password'}
+                          value={localSttConfig.apiKey}
+                          onChange={(e) => onUpdateLocalSttConfig({apiKey: e.target.value})}
+                          placeholder={bi('Optional Bearer token', '可选，留空即可')}
+                          className="w-full h-8 pl-2.5 pr-8 rounded-md bg-[#0B0F17] border border-[#233045] focus:border-[#A78BFA] focus:outline-none text-xs font-mono text-[#E8EEF7]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowSttKey((v) => !v)}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-[#6C7C94] hover:text-[#E8EEF7]"
+                          aria-label={bi('Toggle API key visibility', '切换显示密钥')}
+                        >
+                          {showSttKey ? (
+                            <EyeOff className="w-3.5 h-3.5" />
+                          ) : (
+                            <Eye className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </label>
+                  </div>
+
+                  <div className="text-[10px] font-mono text-[#6C7C94] truncate">
+                    POST {joinApiEndpointUrl(localSttConfig.baseUrl, localSttConfig.transcriptionPath)}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void onTestLocalStt()}
+                      disabled={localSttTestStatus.state === 'testing'}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#A78BFA]/15 hover:bg-[#A78BFA]/25 border border-[#A78BFA]/45 text-[#C4B5FD] text-xs font-semibold transition-colors disabled:opacity-50"
+                    >
+                      {localSttTestStatus.state === 'testing' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      )}
+                      {localSttTestStatus.state === 'testing'
+                        ? bi('Testing Local STT...', '正在测试本地 STT...')
+                        : bi('Test Local STT Connection', '测试本地 STT 连通性')}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onUpdateLocalSttConfig({...DEFAULT_LOCAL_STT_CONFIG})}
+                      title={bi('Reset Local STT defaults', '恢复默认配置')}
+                      className="inline-flex items-center justify-center h-9 px-2.5 rounded-lg bg-[#0B0F17] hover:bg-[#192232] border border-[#233045] text-[#98A8BF] hover:text-[#E8EEF7] transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {localSttTestStatus.state !== 'idle' && (
+                    <div
+                      className={`px-2.5 py-2 rounded-md border text-[10px] leading-relaxed flex items-start gap-1.5 ${
+                        localSttTestStatus.state === 'ok'
+                          ? 'bg-[#10B981]/10 border-[#10B981]/35 text-[#6EE7B7]'
+                          : localSttTestStatus.state === 'error'
+                            ? 'bg-[#EF4444]/10 border-[#EF4444]/35 text-[#FCA5A5]'
+                            : 'bg-[#0EA5E9]/10 border-[#0EA5E9]/35 text-[#7DD3FC]'
+                      }`}
+                    >
+                      {localSttTestStatus.state === 'ok' && (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      )}
+                      {localSttTestStatus.state === 'error' && (
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      )}
+                      <span className="break-words">{localSttTestStatus.message}</span>
                     </div>
                   )}
                 </div>

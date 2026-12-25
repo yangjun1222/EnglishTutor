@@ -1088,6 +1088,116 @@ async function startServer() {
     }
   });
 
+  // Proxy route to OpenAI-compatible local STT engines (SenseVoiceSmall / faster-whisper / /v1/audio/transcriptions)
+  app.post('/api/local-stt/transcribe', async (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const {
+        baseUrl = 'http://127.0.0.1:8000',
+        transcriptionPath = '/v1/audio/transcriptions',
+        model = 'SenseVoiceSmall',
+        language = 'auto',
+        apiKey = '',
+        audioBase64 = '',
+        mimeType = 'audio/webm',
+        fileName = 'speech.webm',
+      } = req.body as {
+        baseUrl?: string;
+        transcriptionPath?: string;
+        model?: string;
+        language?: string;
+        apiKey?: string;
+        audioBase64?: string;
+        mimeType?: string;
+        fileName?: string;
+      };
+
+      const cleanBase64 = String(audioBase64 || '').trim();
+      if (!cleanBase64) {
+        res.status(400).json({error: 'Audio payload is required for Local STT.'});
+        return;
+      }
+
+      const targetUrl = resolveSafeEndpointUrl(
+        baseUrl,
+        transcriptionPath || '/v1/audio/transcriptions',
+        'Local STT'
+      );
+
+      const audioBuf = Buffer.from(cleanBase64, 'base64');
+      if (audioBuf.byteLength < 44) {
+        res.status(400).json({error: 'Audio payload is too short.'});
+        return;
+      }
+
+      const formData = new FormData();
+      const blob = new Blob([audioBuf], {type: mimeType || 'audio/webm'});
+      formData.append('file', blob, fileName || 'speech.webm');
+      formData.append('model', String(model || 'SenseVoiceSmall').trim() || 'SenseVoiceSmall');
+      formData.append('response_format', 'json');
+      const cleanLang = String(language || 'auto').trim().toLowerCase();
+      if (cleanLang && cleanLang !== 'auto') {
+        formData.append('language', cleanLang);
+      }
+
+      const headers: Record<string, string> = {};
+      const cleanKey = String(apiKey || '').trim();
+      if (cleanKey) {
+        headers.Authorization = `Bearer ${cleanKey}`;
+      }
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 45000);
+      try {
+        const upstream = await fetch(targetUrl, {
+          method: 'POST',
+          headers,
+          body: formData,
+          signal: controller.signal,
+        });
+
+        const rawRespText = await upstream.text();
+        if (!upstream.ok) {
+          res.status(502).json({
+            error: `Local STT returned HTTP ${upstream.status}${rawRespText ? `: ${rawRespText.slice(0, 200)}` : ''}`,
+            targetUrl,
+          });
+          return;
+        }
+
+        let transcript = '';
+        try {
+          const parsed = JSON.parse(rawRespText) as {text?: string; transcript?: string};
+          transcript = String(parsed.text ?? parsed.transcript ?? '');
+        } catch {
+          transcript = rawRespText;
+        }
+
+        const cleanedText = transcript
+          .replace(/<\|[^|]+\|>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        res.json({
+          text: cleanedText,
+          rawText: transcript.trim(),
+          latencyMs: Date.now() - startedAt,
+          targetUrl,
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.name === 'AbortError'
+            ? 'Local STT request timed out after 45s.'
+            : err.message
+          : 'Failed to reach Local STT service.';
+      res.status(502).json({error: msg});
+    }
+  });
+
   // Sound + visual multimodal video analyzer using user-configured LLM (requires Gemini multimodal endpoint)
   app.post(
     '/api/factory/analyze-video',

@@ -253,8 +253,8 @@ export function HelpGuideView({
         '3 句是非热身 + 2 句陈述问答与实时生词打卡'
       ),
       caption: bi(
-        'Answer warm-up Q1–Q3 and open Q4–Q5 via microphone, keyboard, or Yes/No buttons. Your tutor responds with natural recasting and auto-checks used vocabulary.',
-        '支持麦克风语音识别、键盘输入或 Yes/No 快捷按钮回答 Q1–Q5；AI 外教会给出地道复述反馈，并在你说出目标词时自动点亮右侧打卡清单。'
+        'Turn on "Start Hands-Free Voice" once to talk across Q1–Q5 without clicking Send: the mic auto-mutes while your tutor speaks, resumes 0.4s after they finish, and auto-sends after a natural pause (1.2s/2.0s/3.0s) with one-click Retry. Keyboard & Yes/No buttons remain available.',
+        '开启「自动语音对话」后，全程 Q1–Q5 无需反复点击发送键：老师讲话时自动静音防回声，讲完 0.4 秒自动倾听，说完停顿（支持快 1.2s / 标准 2.0s / 宽松 3.0s 倒计时与一键“重说”）即自动发送；也保留键盘与 Yes/No 快捷按钮。'
       ),
     },
   };
@@ -266,6 +266,7 @@ export function HelpGuideView({
     {id: 'sec-tutors', label: bi('Choose Tutor', '选择与安装外教')},
     {id: 'sec-workflows', label: bi('Quick Workflows', '典型操作步骤')},
     {id: 'sec-local-tts', label: bi('Models, LLM & Kokoro TTS', '模型、LLM 与本地语音配置')},
+    {id: 'sec-local-stt', label: bi('Local STT (SenseVoice / Whisper)', '本地语音识别（STT）')},
   ];
 
   return (
@@ -1093,6 +1094,150 @@ curl -X POST http://127.0.0.1:8880/v1/audio/speech \\
                 )}
               </p>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 7: Local STT (SenseVoiceSmall / faster-whisper) & Hands-Free Voice Guide */}
+      <section
+        id="sec-local-stt"
+        className="bg-[#131A26] border border-[#233045] rounded-2xl p-6 space-y-6 scroll-mt-24"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="space-y-1.5 max-w-3xl">
+            <div className="text-[11px] font-mono text-[#A78BFA]">
+              {bi(
+                '07 · SPEECH RECOGNITION (STT) & HANDS-FREE FREE PRACTICE',
+                '07 · 本地语音识别（STT）配置与自由对练免点击对话'
+              )}
+            </div>
+            <h2 className="text-xl font-bold text-[#E8EEF7] font-display">
+              {bi(
+                'SenseVoiceSmall (Preferred CPU) & faster-whisper (Optional GPU) via OpenAI /v1/audio/transcriptions',
+                '统一 OpenAI /v1/audio/transcriptions 协议：首选 SenseVoiceSmall，独显可选 faster-whisper'
+              )}
+            </h2>
+            <p className="text-xs sm:text-sm text-[#98A8BF] leading-relaxed">
+              {bi(
+                'All local STT requests in this app follow the standard OpenAI /v1/audio/transcriptions (multipart/form-data) protocol. Only local STT models support mixed-language (Chinese + English) recognition; Browser built-in STT can only recognize a single language at a time (English). For modest or CPU-only computers, SenseVoiceSmall (ONNX) is the preferred default; if you have a discrete NVIDIA GPU, you can also configure faster-whisper (e.g. faster-whisper-large-v3-turbo).',
+                '本应用的本地 STT 语音识别接口统一按标准 OpenAI /v1/audio/transcriptions（multipart/form-data）协议发送请求。请注意：只有本地 STT 模型支持中英混合语种识别，浏览器自带 STT 一次只能识别一种语言（英文）。对于普通配置或纯 CPU 电脑，首选轻量快速的 SenseVoiceSmall；如果你有独立显卡，也可以在「模型与语音配置 → 语音识别」中切换配置 faster-whisper 模型。'
+              )}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenLiveTutor}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#A78BFA] hover:bg-[#C4B5FD] text-[#0B0F17] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
+          >
+            <Mic className="w-3.5 h-3.5" />
+            {bi('Configure STT in Live Tutor', '前往配置语音识别')}
+          </button>
+        </div>
+
+        {/* Comparison Cards: Browser STT vs SenseVoiceSmall vs faster-whisper */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <div className="bg-[#0B0F17] border border-[#1B2536] rounded-xl p-4 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#38BDF8]">
+                {bi('Browser Built-in STT', '浏览器自带 STT')}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-[#0EA5E9]/15 text-[#38BDF8] font-mono text-[10px]">
+                {bi('Single Language', '仅单语种')}
+              </span>
+            </div>
+            <p className="text-[#98A8BF] leading-relaxed">
+              {bi(
+                'Zero installation with live interim captions in Chrome/Edge. Limited to one language (en-US) at a time—not suitable for Chinese + English code-switching.',
+                '免安装、打开即用且带实时字幕，但受限于 Web Speech API，一次只能识别单一语言（英文），无法准确识别中英夹杂对话。'
+              )}
+            </p>
+          </div>
+
+          <div className="bg-[#0B0F17] border border-[#A78BFA]/45 rounded-xl p-4 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#C4B5FD]">
+                {bi('SenseVoiceSmall (Preferred)', 'SenseVoiceSmall（首选默认）')}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-[#A78BFA]/15 text-[#C4B5FD] font-mono text-[10px]">
+                {bi('Mixed CN+EN · CPU', '中英混合 · 纯CPU')}
+              </span>
+            </div>
+            <p className="text-[#98A8BF] leading-relaxed">
+              {bi(
+                'Lightweight ONNX non-autoregressive model (~200–300MB RAM). Very fast on CPU-only laptops and naturally handles Chinese + English mixed speaking.',
+                '阿里 FunASR 开源轻量非自回归模型，ONNX 量化版内存占用低、纯 CPU 也能毫秒级出字，原生擅长中英混合语种识别，是普通电脑的首选。'
+              )}
+            </p>
+          </div>
+
+          <div className="bg-[#0B0F17] border border-[#1B2536] rounded-xl p-4 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#F59E0B]">
+                {bi('faster-whisper (Optional)', 'faster-whisper（独显可选）')}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] font-mono text-[10px]">
+                {bi('Mixed CN+EN · GPU', '中英混合 · 独显推荐')}
+              </span>
+            </div>
+            <p className="text-[#98A8BF] leading-relaxed">
+              {bi(
+                'If your PC has a discrete NVIDIA GPU, run Speaches / faster-whisper-server (e.g. faster-whisper-large-v3-turbo) on the same /v1/audio/transcriptions endpoint.',
+                '如果电脑配备独立显卡，可通过 Speaches / faster-whisper-server 部署 faster-whisper-large-v3-turbo，直接复用同一套 OpenAI 接口与配置项。'
+              )}
+            </p>
+          </div>
+        </div>
+
+        {/* Standard OpenAI Protocol Verification & Hands-Free Tips */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-7 space-y-4">
+            <CopyCommandBlock
+              label={bi(
+                'Standard OpenAI /v1/audio/transcriptions Test (SenseVoiceSmall or faster-whisper)',
+                '标准 OpenAI /v1/audio/transcriptions 接口测试命令（SenseVoiceSmall / faster-whisper 通用）'
+              )}
+              code={`# Verify your local OpenAI-compatible STT service (default port 8000)
+curl -X POST http://127.0.0.1:8000/v1/audio/transcriptions \
+  -F "file=@test.wav" \
+  -F "model=SenseVoiceSmall" \
+  -F "response_format=json"
+
+# Note: Leave language unset ("auto" in UI) to enable Chinese + English mixed recognition.
+# For GPU users with Speaches / faster-whisper-server, change model to e.g.:
+#   -F "model=Systran/faster-whisper-large-v3-turbo"`}
+              copyLabel={bi('Copy', '复制')}
+              copiedLabel={bi('Copied', '已复制')}
+            />
+          </div>
+
+          <div className="lg:col-span-5 bg-[#0B0F17] border border-[#1B2536] rounded-xl p-5 space-y-3 text-xs">
+            <div className="font-semibold text-[#34D399] text-sm">
+              {bi(
+                'Hands-Free Mode in Stage 3 (Free Practice)',
+                '阶段 3「自由对练」免点击自动语音对话说明'
+              )}
+            </div>
+            <ol className="space-y-2 text-[#98A8BF] leading-relaxed list-decimal pl-4">
+              <li>
+                {bi(
+                  'Click "Start Hands-Free Voice" once in Stage 3 to authorize the microphone. No need to click Send between Q1–Q5.',
+                  '进入阶段 3 后点击一次「开启自动语音对话」完成麦克风授权，随后 Q1–Q5 全程无需再点发送键。'
+                )}
+              </li>
+              <li>
+                {bi(
+                  'While the tutor speaks, your microphone stays muted to prevent speaker echo. 0.4s after the tutor finishes, listening starts automatically.',
+                  '外教讲话期间麦克风自动静音防回声，讲完停顿 0.4 秒后自动开启倾听。'
+                )}
+              </li>
+              <li>
+                {bi(
+                  'Pause naturally after speaking (1.2s for Q1–Q3 Yes/No, or your chosen 1.2s / 2.0s / 3.0s preset for Q4–Q5) to auto-send. Keep speaking to cancel the countdown, or click "Retry" to start over.',
+                  '说完后自然停顿即触发倒计时自动发送（是非题自动采用 1.2s 敏捷停顿，陈述题按你选择的 1.2s / 2.0s / 3.0s 预设）；继续说话可打断倒计时，说岔了可一键点「重说」。'
+                )}
+              </li>
+            </ol>
           </div>
         </div>
       </section>

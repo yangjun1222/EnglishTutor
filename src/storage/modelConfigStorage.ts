@@ -1,8 +1,10 @@
-import {
+import type {
   BrowserTtsConfig,
   BrowserTtsSyncCalibration,
   LlmModelConfig,
+  LocalSttConfig,
   LocalTtsConfig,
+  SttMode,
   TtsVoiceMode,
 } from '../types/tutor';
 
@@ -10,6 +12,8 @@ export const TTS_VOICE_MODE_KEY = 'digital-human-tutor-voice-mode-v1';
 export const LLM_CONFIG_KEY = 'digital-human-tutor-llm-config-v1';
 export const BROWSER_TTS_CONFIG_KEY = 'digital-human-tutor-browser-tts-v1';
 export const LOCAL_TTS_CONFIG_KEY = 'digital-human-tutor-local-tts-v1';
+export const STT_MODE_KEY = 'digital-human-tutor-stt-mode-v1';
+export const LOCAL_STT_CONFIG_KEY = 'digital-human-tutor-local-stt-v1';
 
 export const DEFAULT_LLM_CONFIG: LlmModelConfig = {
   providerType: 'openai-compatible',
@@ -45,6 +49,15 @@ export const DEFAULT_LOCAL_TTS_CONFIG: LocalTtsConfig = {
   responseFormat: 'wav',
   routingMode: 'auto',
   sendSpeedParam: false,
+};
+
+export const DEFAULT_LOCAL_STT_CONFIG: LocalSttConfig = {
+  baseUrl: 'http://127.0.0.1:8000',
+  transcriptionPath: '/v1/audio/transcriptions',
+  model: 'SenseVoiceSmall',
+  language: 'auto',
+  apiKey: '',
+  routingMode: 'auto',
 };
 
 export function loadSavedVoiceMode(): TtsVoiceMode {
@@ -242,4 +255,65 @@ export function joinApiEndpointUrl(baseUrl: string, path: string): string {
     return `${cleanBase}${cleanPath.slice(3)}`;
   }
   return `${cleanBase}${cleanPath}`;
+}
+
+export function loadSavedSttMode(): SttMode {
+  try {
+    const raw = localStorage.getItem(STT_MODE_KEY);
+    if (raw === 'local') return 'local';
+  } catch {
+    // Ignore storage error
+  }
+  return 'browser';
+}
+
+export function saveSttMode(mode: SttMode): void {
+  try {
+    localStorage.setItem(STT_MODE_KEY, mode);
+  } catch {
+    // Ignore storage error
+  }
+}
+
+export function loadSavedLocalSttConfig(): LocalSttConfig {
+  try {
+    const raw = localStorage.getItem(LOCAL_STT_CONFIG_KEY);
+    if (!raw) return DEFAULT_LOCAL_STT_CONFIG;
+    const parsed = JSON.parse(raw) as Partial<LocalSttConfig>;
+    return {
+      baseUrl:
+        typeof parsed.baseUrl === 'string' && parsed.baseUrl.trim()
+          ? parsed.baseUrl.trim()
+          : DEFAULT_LOCAL_STT_CONFIG.baseUrl,
+      transcriptionPath:
+        typeof parsed.transcriptionPath === 'string' && parsed.transcriptionPath.trim()
+          ? parsed.transcriptionPath.trim()
+          : DEFAULT_LOCAL_STT_CONFIG.transcriptionPath,
+      model:
+        typeof parsed.model === 'string' && parsed.model.trim()
+          ? parsed.model.trim()
+          : DEFAULT_LOCAL_STT_CONFIG.model,
+      language:
+        parsed.language === 'en' || parsed.language === 'zh' || parsed.language === 'auto'
+          ? parsed.language
+          : 'auto',
+      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+      routingMode:
+        parsed.routingMode === 'direct' ||
+        parsed.routingMode === 'proxy' ||
+        parsed.routingMode === 'auto'
+          ? parsed.routingMode
+          : 'auto',
+    };
+  } catch {
+    return DEFAULT_LOCAL_STT_CONFIG;
+  }
+}
+
+export function saveLocalSttConfig(config: LocalSttConfig): void {
+  try {
+    localStorage.setItem(LOCAL_STT_CONFIG_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage error
+  }
 }
